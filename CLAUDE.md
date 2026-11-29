@@ -155,6 +155,7 @@ CI 는 유닛 → UI 순서로 분리해 이 문제를 피한다. 로컬에서 �
 
 CI: `.github/workflows/ci.yml`이 main 브랜치 push/PR/수동 트리거 시 GitHub Hosted Runner(`macos-15`)에서 위 명령을 자동 실행한다. 시뮬레이터는 iPhone 17 Pro → 17 → 16 Pro → 16 순서로 폴백 선택한다.
 CI(모아+ 추천): `.github/workflows/build-ipa.yml` 이 `claude/**` 브랜치 push 마다 `macos-15` 러너에서 ① 서명 없이 archive → ad-hoc 서명으로 App Group entitlements 주입·검사 → IPA 아티팩트 `MoaPlusRecommend-ipa`(30일 보관) ② 유닛 테스트(결과 7일 보관)를 돌린다. AltServer 설치용 — 맥미니에 Xcode 가 없어 빌드는 이것으로만 한다.
+받은 IPA 를 두는 곳 (사용자 결정 2026-11-29 「모두 가」): ① iCloud Drive › `ipa/` 에 `MoaPlusRecommend-<버전>-<빌드>-<커밋 7자리>.ipa` 로 넣는다(앱 판 번호는 빌드마다 같아 커밋으로 가른다) — 앞 판은 지우지 않고 `ipa/_to_delete/` 로 ② iCloud Drive › `새모아/MoaPlusRecommend.ipa` 도 계속 바꿔 넣는다(AltStore 설치용, 앞 판은 `새모아/_to_delete/`). 두 곳 다 받은 파일과 SHA-256 을 맞춰 본다. 파일 날짜는 넣은 때로 둔다(`cp -p` 쓰지 말 것 — 사용자 결정 2026-11-29 「나」). 구글 드라이브가 아님. 안드로이드 apk 는 넣지 않는다
 
 ## 주의사항
 
@@ -830,6 +831,15 @@ v2.2.5 까지 ↗/↘ 를 꺼도 ㅣ/ㅡ 가 들어갔다 — `normalizedDirecti
   이어받는다(점수 = 쓴 횟수). 엔진 `init` 이 지금 규칙으로 배우지 않을 단어를 비우고 판을 2로 올린다.
 - 효과 측정: `PredictionStats`(보여 줌·고름·아낀 글자) → 저장할 때 `KeyboardSettings.recordPredictionDiagnostic` →
   개발자 리포트 "단어 추천" 줄. 단어는 담지 않는다.
+- **알아차림 재기 (새모아 개선 방안 17번, 2026-11-29 사용자 「구현해」 — 1번 목표 「한 자만 써도 알아차림」의 점수판)**: `PredictionStats.recognition`
+  (`PredictionRecognitionStats`, 모든 키 `decodeIfPresent` · 판 번호 그대로 4). 뷰모델이 추천 칸을 그릴 때마다 `noteShown(후보, typedLength:)` 로
+  「이 단어를 치는 동안 어떤 말이 몇 글자째에 처음 떴나」를 엔진 메모리에만 적고(구절은 첫 단어도 뜬 것으로 침), 단어가 끝나면(`learnCompletedWord`,
+  **배우기 전** — `known` = 그 전 두 번 넘게 썼나) `recognitionOutcome` 으로 판정해 보류(`heldRecognition`)했다가 실제로 배울 때(`commitHeldPrediction`)만 센다
+  — 끝내자마자 지운 단어 · 구절 안쪽 단어 · 추천을 끈 때는 안 셈. 추천을 고른 단어는 고를 때 친 글자 수(`lastAcceptedTypedLength`). 치기 전(0) 자리로
+  돌아왔는데 앞 단어 기록이 있으면 새 단어로 보고 지움 · 커서 이동 · 키보드 닫힘 · 학습 지우기도 지움. 고른 칸(`acceptedSlots`)과 확신 칸(높음 ≥ 0.3 ·
+  낮음 < 0.05, `confidenceBucket` — 처음 재기용 Claude 값, 구절 제외)별 보여 줌 · 고름. 후보 · 순위는 그대로(`suggestions` = `scoredSuggestions` 의 글자).
+  리포트는 「단어 추천」 줄 다음 「알아차림」 줄(`recognitionDiagnosticLine`, 같은 저장 값에 줄바꿈으로 붙임 — `KeyboardSettings` 는 안 고침), 앱은 입력 기록 보드
+  「새모아가 알아차린 것」(`PredictionRecognitionSection`, 학습 파일을 읽기만). 가드 `PredictionRecognitionTests` · `KeyboardViewModelPredictionTests.testRecognition_*`
 - 추천 선택은 조합 상태를 버리고(`commitCurrent` 아님 — 약어 엔진에 흘리지 않기 위해) 화면의 입력 중 단어를 지운 뒤 단어 + 스페이스.
 - 저장은 App Group 파일 우선, 실패하면 익스텐션 로컬. 로컬 파일을 읽지 못하면(기기 보호) 저장을 막아 덮어쓰기를 피한다.
 - **「학습 내용」 화면 (새모아, 2026-11-12 「학습한 단어」로 만듦 · 2026-11-13 구절을 더하며 이름 바꿈)** `MoaPlus/Settings/PredictionWordsView.swift`. 앱은 학습 파일을

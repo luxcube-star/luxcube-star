@@ -142,6 +142,68 @@ final class KeyboardViewModelPredictionTests: XCTestCase {
         XCTAssertTrue(engine.model.words.isEmpty)
     }
 
+    // MARK: - 알아차림 재기 (개선 방안 17번, 2026-11-29)
+
+    func testRecognition_countsLetterWhereWordFirstAppeared() {
+        engine.learn(word: "감정평가서", previous: nil)
+        engine.learn(word: "감정평가서", previous: nil)
+        delegate.text = "감"
+        viewModel.refreshPredictions()
+        XCTAssertEqual(viewModel.predictionSuggestions, ["감정평가서"])
+        delegate.text = "감정평가서"
+        viewModel.inputSpace()
+        viewModel.refreshPredictions()
+        XCTAssertEqual(engine.model.stats.recognition.finishedWords, 0, "보류 중에는 세지 않는다")
+        delegate.text = "감정평가서 나"
+        viewModel.refreshPredictions()
+        XCTAssertEqual(engine.model.stats.recognition.finishedWords, 1)
+        XCTAssertEqual(engine.model.stats.recognition.atFirstCharacter, 1)
+        XCTAssertEqual(engine.model.stats.recognition.shownByConfidence.reduce(0, +), 1)
+    }
+
+    func testRecognition_wordDeletedRightAway_isNotCounted() {
+        delegate.text = "안녕하세오"
+        viewModel.inputSpace()
+        viewModel.refreshPredictions()
+        viewModel.deleteBackward()
+        viewModel.flushPredictionSave()
+        XCTAssertEqual(engine.model.stats.recognition.finishedWords, 0, "끝내자마자 지운 단어는 오타 — 세지 않는다")
+    }
+
+    func testRecognition_unknownWord_neverShown() {
+        delegate.text = "처음보는말"
+        viewModel.inputSpace()
+        viewModel.refreshPredictions()
+        viewModel.flushPredictionSave()
+        XCTAssertEqual(engine.model.stats.recognition.finishedWords, 1)
+        XCTAssertEqual(engine.model.stats.recognition.neverShown, 1)
+        XCTAssertEqual(engine.model.stats.recognition.neverShownKnown, 0)
+    }
+
+    func testRecognition_acceptedPrediction_countsTypedLengthAndSlot() {
+        engine.learn(word: "안녕하세요", previous: nil)
+        engine.learn(word: "안녕하세요", previous: nil)
+        delegate.text = "네 안녀"
+        viewModel.refreshPredictions()
+        viewModel.acceptPrediction("안녕하세요")
+        viewModel.refreshPredictions()
+        viewModel.flushPredictionSave()
+        let r = engine.model.stats.recognition
+        XCTAssertEqual(r.finishedWords, 1, "「네」는 스페이스로 끝낸 단어가 아니라 세지 않는다")
+        XCTAssertEqual(r.atSecondCharacter, 1, "고를 때 친 글자 수(안녀 = 2)")
+        XCTAssertEqual(r.acceptedSlots, [1, 0, 0, 0])
+    }
+
+    func testRecognition_predictionOff_notCounted() {
+        KeyboardSettings.shared.predictionEnabled = false
+        delegate.text = "안녕"
+        viewModel.inputSpace()
+        viewModel.refreshPredictions()
+        viewModel.flushPredictionSave()
+        XCTAssertEqual(engine.model.words["안녕"]?.count, 1, "학습은 그대로")
+        XCTAssertEqual(engine.model.stats.recognition.finishedWords, 0, "추천을 끈 때는 알아차림을 세지 않는다")
+    }
+
     func testAcceptPrediction_replacesPartialWordAndAddsSpace() {
         engine.learn(word: "안녕하세요", previous: nil)
         delegate.text = "네 안녀"

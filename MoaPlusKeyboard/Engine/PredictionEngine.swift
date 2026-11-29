@@ -64,11 +64,14 @@ struct PredictionStats: Codable, Equatable {
     var phraseShown: Int = 0
     /// 구절을 골라 넣은 횟수.
     var phraseAccepted: Int = 0
+    /// 알아차림 재기 (개선 방안 17번, 2026-11-29).
+    var recognition = PredictionRecognitionStats()
 
     init() {}
 
     private enum CodingKeys: String, CodingKey {
         case shown, accepted, savedCharacters, typedCharacters, rateSavedCharacters, phraseShown, phraseAccepted
+        case recognition
     }
 
     init(from decoder: Decoder) throws {
@@ -80,7 +83,88 @@ struct PredictionStats: Codable, Equatable {
         rateSavedCharacters = try c.decodeIfPresent(Int.self, forKey: .rateSavedCharacters) ?? 0
         phraseShown = try c.decodeIfPresent(Int.self, forKey: .phraseShown) ?? 0
         phraseAccepted = try c.decodeIfPresent(Int.self, forKey: .phraseAccepted) ?? 0
+        recognition = try c.decodeIfPresent(PredictionRecognitionStats.self, forKey: .recognition)
+            ?? PredictionRecognitionStats()
     }
+}
+
+/// 알아차림 재기 (새모아 개선 방안 17번, 2026-11-29 사용자 「구현해」).
+///
+/// 1번 목표 「한 자, 한 낱말만 써도 새모아가 뭘 입력하려는지 알아차림」을 직접 잰다 — 끝낸 단어마다 그 단어가
+/// 추천 칸에 **몇 글자째에 처음 떴나**를 센다(0 = 치기 전, 앞 단어 뒤 다음 단어로 이미 떠 있음).
+/// 숫자만 담고 글자는 담지 않는다. 2단계(보여 줄 때 가리기)의 문턱을 정할 자료로 확신별 보여 줌 · 고름도 센다.
+struct PredictionRecognitionStats: Codable, Equatable {
+    /// 처음 센 때(1970 기준 초). 아직 안 셌으면 nil.
+    var since: Double?
+    /// 끝내고 배운 단어 수 — 직접 친 것과 추천으로 넣은 것. 구절의 안쪽 단어 · 끝내자마자 지운 단어는 세지 않는다.
+    var finishedWords = 0
+    /// 치기 전(앞 단어 뒤 다음 단어로) 이미 떠 있었음.
+    var beforeTyping = 0
+    /// 1글자째에 처음 뜸 (모아키는 자음 하나만 쳐도 1글자).
+    var atFirstCharacter = 0
+    /// 2글자째에 처음 뜸.
+    var atSecondCharacter = 0
+    /// 3글자째 넘어 처음 뜸.
+    var later = 0
+    /// 끝까지 안 뜸.
+    var neverShown = 0
+    /// 그중 그때 이미 추천할 수 있던 단어(두 번 넘게 쓴 단어) — 알고 있었는데 못 띄운 것.
+    var neverShownKnown = 0
+    /// 고른 칸 (1~4칸째).
+    var acceptedSlots = [0, 0, 0, 0]
+    /// 칸에 뜬 단어 후보의 확신 높음 · 보통 · 낮음 (구절은 따로 — `PredictionStats.phraseShown`).
+    var shownByConfidence = [0, 0, 0]
+    /// 고른 단어 후보의 확신 높음 · 보통 · 낮음.
+    var acceptedByConfidence = [0, 0, 0]
+
+    init() {}
+
+    private enum CodingKeys: String, CodingKey {
+        case since, finishedWords, beforeTyping, atFirstCharacter, atSecondCharacter, later
+        case neverShown, neverShownKnown, acceptedSlots, shownByConfidence, acceptedByConfidence
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        since = try c.decodeIfPresent(Double.self, forKey: .since)
+        finishedWords = try c.decodeIfPresent(Int.self, forKey: .finishedWords) ?? 0
+        beforeTyping = try c.decodeIfPresent(Int.self, forKey: .beforeTyping) ?? 0
+        atFirstCharacter = try c.decodeIfPresent(Int.self, forKey: .atFirstCharacter) ?? 0
+        atSecondCharacter = try c.decodeIfPresent(Int.self, forKey: .atSecondCharacter) ?? 0
+        later = try c.decodeIfPresent(Int.self, forKey: .later) ?? 0
+        neverShown = try c.decodeIfPresent(Int.self, forKey: .neverShown) ?? 0
+        neverShownKnown = try c.decodeIfPresent(Int.self, forKey: .neverShownKnown) ?? 0
+        acceptedSlots = Self.padded(try c.decodeIfPresent([Int].self, forKey: .acceptedSlots), to: 4)
+        shownByConfidence = Self.padded(try c.decodeIfPresent([Int].self, forKey: .shownByConfidence), to: 3)
+        acceptedByConfidence = Self.padded(try c.decodeIfPresent([Int].self, forKey: .acceptedByConfidence), to: 3)
+    }
+
+    /// 칸 수가 다른 파일도 읽는다 — 모자라면 0 으로 채우고 넘치면 자른다.
+    private static func padded(_ values: [Int]?, to count: Int) -> [Int] {
+        let values = values ?? []
+        return Array((values + Array(repeating: 0, count: max(0, count - values.count))).prefix(count))
+    }
+
+    /// 한 자 안에 알아차림(치기 전 + 1글자째)의 몫(%). 센 단어가 없으면 nil.
+    var withinOneCharacterPercent: Double? {
+        guard finishedWords > 0 else { return nil }
+        return Double(beforeTyping + atFirstCharacter) / Double(finishedWords) * 100
+    }
+}
+
+/// 끝낸 단어 하나가 추천 칸에 언제 떴는지.
+enum PredictionRecognitionOutcome: Equatable {
+    /// `atLength` 글자째에 처음 떴다 (0 = 치기 전).
+    case shown(atLength: Int)
+    /// 끝까지 안 떴다. `known` = 그때 이미 추천할 수 있던 단어.
+    case neverShown(known: Bool)
+}
+
+/// 추천 후보 하나 — 글자와 순위 점수. 구절의 점수는 단어 점수와 잣대가 달라 확신 셈에 넣지 않는다.
+struct PredictionCandidate: Equatable {
+    var text: String
+    var score: Double
+    var isPhrase: Bool { text.contains(" ") }
 }
 
 /// 디스크에 저장되는 학습 결과 전체.
@@ -633,6 +717,7 @@ final class PredictionEngine {
         canonicalIndex = [:]
         phraseKeyCache = [:]
         phraseIndex = [:]
+        resetRecognitionTrace()
     }
 
     // MARK: - 직접 넣은 단어 (메인 앱 「학습한 단어」 화면)
@@ -760,6 +845,15 @@ final class PredictionEngine {
         model.stats.savedCharacters += saved
         model.stats.rateSavedCharacters += saved
         if word.contains(" ") { model.stats.phraseAccepted += 1 }
+        // 알아차림 재기: 몇째 칸 · 확신 (마지막으로 보여 준 칸에서 찾음).
+        let target = Self.normalized(word)
+        if let slot = lastShownCandidates.firstIndex(where: { Self.normalized($0.text) == target }) {
+            if slot < model.stats.recognition.acceptedSlots.count { model.stats.recognition.acceptedSlots[slot] += 1 }
+            let candidate = lastShownCandidates[slot]
+            if !candidate.isPhrase {
+                model.stats.recognition.acceptedByConfidence[Self.confidenceBucket(candidate.score)] += 1
+            }
+        }
     }
 
     /// 키 입력 절약률(%) — 아낀 글자 ÷ 배운 단어 글자 수. 아직 센 글자가 없으면 nil.
@@ -782,6 +876,99 @@ final class PredictionEngine {
             + " / 절약률 \(rate) (친 글자 \(s.typedCharacters)자 중 아낀 \(s.rateSavedCharacters)자) / 구절 보여 줌 \(s.phraseShown)번 · 고름 \(s.phraseAccepted)번"
     }
 
+    // MARK: - 알아차림 재기 (개선 방안 17번, 2026-11-29)
+
+    /// 확신 칸을 나누는 값 — 처음 재기용(Claude 정함, 2026-11-29). 단어 후보 점수는 앞 두 단어 · 앞 한 단어 뒤 비율(0~1)
+    /// 이거나 단어 자체 비율 × 0.16 이다. 2단계 문턱은 이 칸별 고름 숫자를 보고 정한다.
+    static let highConfidence = 0.3
+    static let lowConfidence = 0.05
+
+    /// 0 = 높음 · 1 = 보통 · 2 = 낮음.
+    static func confidenceBucket(_ score: Double) -> Int {
+        score >= highConfidence ? 0 : (score >= lowConfidence ? 1 : 2)
+    }
+
+    /// 지금 치는 단어 동안 칸에 뜬 단어(소문자 정규형) → 처음 뜬 글자 수. 메모리에만 — 단어가 끝나면 지운다.
+    private var recognitionTrace: [String: Int] = [:]
+    /// 마지막으로 칸에 보여 준 후보 (고른 칸 · 확신 셈에 씀).
+    private var lastShownCandidates: [PredictionCandidate] = []
+
+    /// 추천 칸을 새로 그렸다. `typedLength` = 지금 치는 단어의 글자 수(0 = 치기 전).
+    /// `countAsShown` = 칸이 새로 나타남(`recordShown` 과 같은 때) — 확신별 보여 줌을 센다.
+    /// 구절은 첫 단어가 뜬 것으로도 친다(구절을 고르면 그 단어가 들어가므로).
+    func noteShown(_ candidates: [PredictionCandidate], typedLength: Int, countAsShown: Bool) {
+        // 치기 전 자리로 돌아왔는데 앞 단어를 치던 기록이 남아 있다 — 새 단어로 본다
+        // (학습을 꺼서 단어 끝 판정이 안 온 때 · 단어를 다 지운 때).
+        if typedLength == 0, recognitionTrace.values.contains(where: { $0 > 0 }) { recognitionTrace.removeAll() }
+        lastShownCandidates = candidates
+        for candidate in candidates {
+            let word = candidate.isPhrase ? String(candidate.text.split(separator: " ").first ?? "") : candidate.text
+            let key = Self.normalized(word)
+            guard !key.isEmpty else { continue }
+            recognitionTrace[key] = min(recognitionTrace[key] ?? Int.max, typedLength)
+        }
+        guard countAsShown else { return }
+        for candidate in candidates where !candidate.isPhrase {
+            model.stats.recognition.shownByConfidence[Self.confidenceBucket(candidate.score)] += 1
+        }
+    }
+
+    /// 단어가 끝났다 — 그 단어가 언제 떴는지 돌려주고 기록을 지운다. 배우기 **전에** 부를 것(`known` 은 그 전 쓴 횟수로 판단).
+    /// `acceptedAtLength` = 추천을 골라 넣은 단어면 그때 친 글자 수.
+    func recognitionOutcome(for word: String, acceptedAtLength: Int? = nil) -> PredictionRecognitionOutcome {
+        defer { recognitionTrace.removeAll() }
+        if let acceptedAtLength { return .shown(atLength: acceptedAtLength) }
+        if let length = recognitionTrace[Self.normalized(word)] { return .shown(atLength: length) }
+        let known = (model.words[canonicalForm(of: word)]?.count ?? 0) >= Self.minUsesToSuggest
+        return .neverShown(known: known)
+    }
+
+    /// 끝낸 단어를 배운 뒤 그 결과를 센다(끝내자마자 지운 단어는 부르지 않는다).
+    func recordRecognition(_ outcome: PredictionRecognitionOutcome, now: Date = Date()) {
+        var r = model.stats.recognition
+        if r.since == nil { r.since = now.timeIntervalSince1970 }
+        r.finishedWords += 1
+        switch outcome {
+        case .shown(let length):
+            switch length {
+            case ...0: r.beforeTyping += 1
+            case 1: r.atFirstCharacter += 1
+            case 2: r.atSecondCharacter += 1
+            default: r.later += 1
+            }
+        case .neverShown(let known):
+            r.neverShown += 1
+            if known { r.neverShownKnown += 1 }
+        }
+        model.stats.recognition = r
+    }
+
+    /// 커서를 옮겼거나 키보드가 닫혔다 — 치던 단어의 기록을 버린다.
+    func resetRecognitionTrace() {
+        recognitionTrace.removeAll()
+        lastShownCandidates = []
+    }
+
+    /// 개발자 리포트 「알아차림」 줄. 숫자만.
+    var recognitionDiagnosticLine: String {
+        let r = model.stats.recognition
+        guard r.finishedWords > 0 else { return "아직 센 단어 없음" }
+        var head = "끝낸 단어 \(r.finishedWords)개"
+        if let since = r.since {
+            let f = DateFormatter()
+            f.dateFormat = "MM/dd"
+            head += "(\(f.string(from: Date(timeIntervalSince1970: since))) 부터)"
+        }
+        let within = r.withinOneCharacterPercent.map { String(format: "%.1f%%", $0) } ?? "-"
+        let slots = r.acceptedSlots.map(String.init).joined(separator: "·")
+        let conf = ["높음", "보통", "낮음"].enumerated().map { i, name in
+            "\(name) \(r.shownByConfidence[i])·\(r.acceptedByConfidence[i])"
+        }.joined(separator: " ")
+        return head + " / 한 자 안에 \(within) / 치기 전 \(r.beforeTyping) · 1글자째 \(r.atFirstCharacter)"
+            + " · 2글자째 \(r.atSecondCharacter) · 3글자 넘어 \(r.later) · 안 뜸 \(r.neverShown)(그중 배운 단어 \(r.neverShownKnown))"
+            + " / 고른 칸 1~4 = \(slots) / 확신별 보여 줌·고름 \(conf)"
+    }
+
     // MARK: - Suggestions
 
     /// 추천 후보.
@@ -795,6 +982,12 @@ final class PredictionEngine {
     /// 입력 중인 단어로 시작하는 구절은 `maxPhraseSuggestions` 칸까지 단어 뒤에 붙인다.
     func suggestions(prefix: String, previous: String?, beforePrevious: String? = nil,
                      limit: Int = PredictionEngine.defaultLimit) -> [String] {
+        scoredSuggestions(prefix: prefix, previous: previous, beforePrevious: beforePrevious, limit: limit).map(\.text)
+    }
+
+    /// `suggestions` 와 같은 후보 · 같은 순서에 순위 점수를 붙여 준다 (알아차림 재기의 확신 셈에 씀).
+    func scoredSuggestions(prefix: String, previous: String?, beforePrevious: String? = nil,
+                           limit: Int = PredictionEngine.defaultLimit) -> [PredictionCandidate] {
         guard limit > 0 else { return [] }
         let followers = previous.flatMap { model.bigrams[Self.normalized($0)] } ?? [:]
         let pairFollowers: [String: Int] = {
@@ -823,7 +1016,7 @@ final class PredictionEngine {
                 // 같은 점수면 최근에 쓴 쪽 (감쇠 0~1 을 아주 작게 더함).
                 scored.append((word, score + freshness(of: entry) * 1e-6))
             }
-            return scored.sorted(by: Self.byScoreThenWord).prefix(limit).map { $0.0 }
+            return scored.sorted(by: Self.byScoreThenWord).prefix(limit).map { PredictionCandidate(text: $0.0, score: $0.1) }
         }
 
         // 문장부호 등 단어가 될 수 없는 글자가 끼어 있으면 추천하지 않는다.
@@ -869,7 +1062,9 @@ final class PredictionEngine {
         let words = scored
             .sorted(by: Self.byScoreThenWord)
             .prefix(limit - phrases.count)
-        return (Array(words) + Array(phrases)).map { Self.matchingCase(of: $0.0, to: prefix) }
+        return (Array(words) + Array(phrases)).map {
+            PredictionCandidate(text: Self.matchingCase(of: $0.0, to: prefix), score: $0.1)
+        }
     }
 
     /// `rest` 끝에서부터 띄어 쓴 단어들을 거꾸로 읽는다 (먼 것 → 가까운 것, `max` 개까지).

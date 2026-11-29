@@ -307,6 +307,10 @@ class KeyboardViewModel: ObservableObject {
     private var heldPredictionAccepted = false
     /// 방금 추천에서 골라 넣은 단어(구절이면 마지막 단어). 다음 갱신에서 끝난 단어가 이것이면 `heldPredictionAccepted`.
     private var pendingAcceptedPredictionWord: String?
+    /// 보류한 단어가 추천 칸에 언제 떴는지 (알아차림 재기, 개선 방안 17번). 배울 때 센다 — 바로 지워 버린 단어는 세지 않는다.
+    private var heldRecognition: PredictionRecognitionOutcome?
+    /// 마지막으로 추천을 골랐을 때 친 글자 수 (그 단어의 알아차림 = 그 글자째).
+    private var lastAcceptedTypedLength = 0
     /// 효과 측정 숫자가 바뀌었는데 아직 저장하지 않음. 키보드를 닫을 때 저장한다.
     private var predictionStatsDirty = false
     private var predictionRefreshScheduled = false
@@ -1171,6 +1175,7 @@ class KeyboardViewModel: ObservableObject {
         abbreviationEngine.resetBuffer()
         // 커서가 옮겨 가면 「몇 번째 글자」 기록이 맞지 않는다.
         habitTracker.reset()
+        predictionEngine.resetRecognitionTrace()
         delegate?.moveCursor(by: offset)
         scheduleAutoCapitalizationRefresh()
     }
@@ -1912,6 +1917,7 @@ class KeyboardViewModel: ObservableObject {
                 if let completed, isManualWordAbsorbing(held: held, into: completed) {
                     // 직접 넣은 단어("A-4")를 치는 도중 앞부분("A")이 끝난 단어로 잡혔던 것 — 배우지 않는다.
                     heldPrediction = nil
+                    heldRecognition = nil
                 } else {
                     commitHeldPrediction()
                 }
@@ -1933,9 +1939,14 @@ class KeyboardViewModel: ObservableObject {
         let context = predictionEngine.suggestionContext(in: before)
         // 앞 두 단어 (개선 방안 8번): previous 바로 앞 단어도 함께 넘긴다.
         let earlier = predictionEngine.precedingWords(in: Substring(before).dropLast(context.current.count), max: 2)
-        setPredictionSuggestions(
-            predictionEngine.suggestions(prefix: context.current, previous: context.previous,
-                                         beforePrevious: earlier.count == 2 ? earlier[0] : nil))
+        let candidates = predictionEngine.scoredSuggestions(
+            prefix: context.current, previous: context.previous,
+            beforePrevious: earlier.count == 2 ? earlier[0] : nil)
+        let texts = candidates.map(\.text)
+        // 알아차림 재기 (개선 방안 17번): 이 단어를 치는 동안 몇 글자째에 무엇이 떴는지 엔진이 적어 둔다.
+        predictionEngine.noteShown(candidates, typedLength: context.current.count,
+                                   countAsShown: !texts.isEmpty && texts != predictionSuggestions)
+        setPredictionSuggestions(texts)
     }
 
     /// 방금 끝난 단어를 바로 배우지 않고 보류한다. 앞에 보류한 단어가 있으면 그것을 먼저 배운다.
@@ -1950,6 +1961,11 @@ class KeyboardViewModel: ObservableObject {
         heldPredictionAccepted = acceptedWord.map {
             PredictionEngine.normalized($0) == PredictionEngine.normalized(completed.word)
         } ?? false
+        // 알아차림 재기: 배우기 전에 판정한다(그 전 쓴 횟수로 「알고 있었나」를 봄). 추천을 끈 때는 세지 않는다.
+        heldRecognition = KeyboardSettings.shared.predictionEnabled
+            ? predictionEngine.recognitionOutcome(
+                for: completed.word, acceptedAtLength: heldPredictionAccepted ? lastAcceptedTypedLength : nil)
+            : nil
     }
 
     /// `completed` 가 직접 넣은 단어이고, 보류한 단어가 그 단어의 앞부분(같은 토큰, 사이에 공백 없음)인지.
@@ -1980,12 +1996,15 @@ class KeyboardViewModel: ObservableObject {
     private func commitHeldPrediction() {
         guard let held = heldPrediction else { return }
         heldPrediction = nil
+        let recognition = heldRecognition
+        heldRecognition = nil
         applyPredictionResetIfNeeded(token: KeyboardSettings.shared.predictionResetToken)
         // 같은 문장에서 앞에 띄어 쓴 단어들 — 앞 두 단어 · 구절을 배우는 데 쓴다.
         let preceding = predictionEngine.precedingWords(
             in: Substring(held.signature).dropLast(held.word.count), max: PredictionEngine.maxPhraseWords - 1)
         if predictionEngine.learn(word: held.word, previous: held.previous, precedingWords: preceding,
                                   accepted: heldPredictionAccepted) {
+            if let recognition { predictionEngine.recordRecognition(recognition) }
             schedulePredictionSave()
         }
     }
@@ -1997,6 +2016,7 @@ class KeyboardViewModel: ObservableObject {
         let before = delegate?.textBeforeCursor() ?? ""
         guard predictionEngine.completedWordConsideringManual(in: before)?.signature == held.signature else { return }
         heldPrediction = nil
+        heldRecognition = nil
         lastLearnedSignature = nil
     }
 
@@ -2023,6 +2043,7 @@ class KeyboardViewModel: ObservableObject {
         delegate?.insertText(PredictionEngine.matchingCase(of: word, to: current) + " ")
         // 바로 뒤 . , ? ! 는 이 공백을 지우고 붙인다 (개선 방안 9번, 사용자 결정 2026-11-13).
         autoSpaceJustInserted = true
+        lastAcceptedTypedLength = current.count
         predictionEngine.recordAccepted(word: word, typed: current)
         pendingAcceptedPredictionWord = word.split(separator: " ").last.map(String.init) ?? word
         predictionStatsDirty = true
@@ -2068,6 +2089,7 @@ class KeyboardViewModel: ObservableObject {
         predictionEngine.reset(appliedResetToken: token)
         lastLearnedSignature = nil
         heldPrediction = nil
+        heldRecognition = nil
         setPredictionSuggestions([])
         schedulePredictionSave()
     }
@@ -2087,6 +2109,8 @@ class KeyboardViewModel: ObservableObject {
     func flushPredictionSave() {
         flushGestureHabit()
         commitHeldPrediction()
+        // 키보드가 닫힌다 — 치던 단어의 알아차림 기록은 버린다(다시 열면 새로 셈).
+        predictionEngine.resetRecognitionTrace()
         let pending = predictionSaveWorkItem != nil
         predictionSaveWorkItem?.cancel()
         predictionSaveWorkItem = nil
@@ -2100,7 +2124,8 @@ class KeyboardViewModel: ObservableObject {
         let saveStart = ProcessInfo.processInfo.systemUptime
         PredictionStore.save(predictionEngine.model)
         EarlyTouchDiagnostics.predictionSaveTook(ms: (ProcessInfo.processInfo.systemUptime - saveStart) * 1000)
-        KeyboardSettings.shared.recordPredictionDiagnostic(predictionEngine.diagnosticLine)
+        KeyboardSettings.shared.recordPredictionDiagnostic(
+            predictionEngine.diagnosticLine + "\n알아차림: " + predictionEngine.recognitionDiagnosticLine)
     }
 
     // MARK: - 멈추면 저절로 띄기 (새모아, 2026-11-11)

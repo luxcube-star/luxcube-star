@@ -208,6 +208,8 @@ struct DebugBoardView: View {
 
             GestureHabitSection(settings: settings)
 
+            PredictionRecognitionSection()
+
             if !store.entries.isEmpty {
                 Section {
                     Button {
