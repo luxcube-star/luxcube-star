@@ -833,6 +833,8 @@ struct SpaceKeyView: View {
     @State private var didDrag = false
     @State private var lastReportedOffset: CGFloat = 0
     @State private var repeater = SpaceCursorRepeater()
+    /// 누름 하나의 흐름 + 개발자 리포트 「스페이스」 줄 (새모아 2026-11-30, 아이패드 미니 펜슬).
+    @State private var trace = SpaceKeyTrace()
     /// Which edge zone is currently driving auto-repeat (0 = none, -1 left,
     /// +1 right). Drives the edge-zone highlight so the user sees when the
     /// space bar has flipped into continuous-scroll mode.
@@ -904,6 +906,7 @@ struct SpaceKeyView: View {
                 DragGesture(minimumDistance: 0)
                     .onChanged { value in
                         TouchLatencyProbe.recordRecognition(label: "space")
+                        trace.swiftUIChanged(wasPressed: isPressed)
                         if !isPressed { isPressed = true; keyPressFeedback() }
                         // When the cursor-by-drag toggle is off, never enter
                         // drag mode — small finger movements (≥ dragThreshold)
@@ -914,7 +917,11 @@ struct SpaceKeyView: View {
                         if !didDrag && abs(dx) >= Self.dragThreshold {
                             didDrag = true
                             lastReportedOffset = 0
-                            repeater.onStep = { onCursorMove($0) }
+                            let pressTrace = trace
+                            repeater.onStep = { step in
+                                pressTrace.didMoveCursor = true
+                                onCursorMove(step)
+                            }
                         }
                         if didDrag {
                             // Auto-repeat zone is defined by finger POSITION within
@@ -944,17 +951,20 @@ struct SpaceKeyView: View {
                                 let lastSteps = Int(lastReportedOffset / Self.pixelsPerStep)
                                 let delta = totalSteps - lastSteps
                                 if delta != 0 {
+                                    trace.didMoveCursor = true
                                     onCursorMove(delta)
                                     lastReportedOffset = dx
                                 }
                             }
                         }
                     }
-                    .onEnded { _ in
+                    .onEnded { value in
                         isPressed = false
                         repeater.stop()
                         activeRepeatDirection = 0
-                        if !didDrag {
+                        // 끌었어도 커서가 한 칸도 안 움직였으면 공백 — 8~12pt 미끄러짐(펜슬 탭 등)이
+                        // 공백도 커서 이동도 없이 사라지던 것 (새모아 2026-11-30).
+                        if trace.swiftUIEnded(didDrag: didDrag, translationX: value.translation.width) {
                             onTap()
                         }
                         didDrag = false
@@ -966,12 +976,15 @@ struct SpaceKeyView: View {
                 isStillPressed: { isPressed },
                 onUnhandledRelease: {
                     // 스페이스를 넣지 않고 연속 이동만 멈춘다.
+                    trace.unhandledRelease()
                     isPressed = false
                     repeater.stop()
                     activeRepeatDirection = 0
                     didDrag = false
                     lastReportedOffset = 0
-                }
+                },
+                onPressTouch: { type, _ in trace.earlyPressed(touchType: type) },
+                onReleaseTouch: { trace.released(at: $0) }
             )
     }
 }

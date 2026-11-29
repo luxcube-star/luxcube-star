@@ -33,6 +33,11 @@ final class EarlyTouchTarget: NSObject {
     /// 손을 뗐는데 SwiftUI 가 끝내 이 터치를 처리하지 않았는지 묻는다.
     var isStillPressed: (() -> Bool)?
     var onUnhandledRelease: (() -> Void)?
+    /// 누른 터치의 종류(손가락 · 펜슬 · 트랙패드)와 누른 때(`UITouch.timestamp`). 스페이스바 진단용
+    /// (`SpaceKeyDiagnostics`, 새모아 2026-11-30 — 아이패드 미니 펜슬로 치면 띄어쓰기가 자주 빠짐).
+    var onPressTouch: ((UITouch.TouchType, TimeInterval) -> Void)?
+    /// 손을 뗀 때(`UITouch.timestamp`) — SwiftUI 뗌 처리가 얼마나 늦게 오는지 잰다.
+    var onReleaseTouch: ((TimeInterval) -> Void)?
 
     /// 누를 때마다 증가. 뗀 뒤 지연 판정이 **다음** 누름을 건드리지 않게 한다
     /// (같은 키 빠른 연타).
@@ -41,8 +46,10 @@ final class EarlyTouchTarget: NSObject {
     /// SwiftUI 가 뗌을 처리할 여유. 탭은 뗌과 같은 이벤트 처리에서 끝나므로 넉넉하다.
     static let unhandledReleaseDelay: TimeInterval = 0.3
 
-    func press(atWindowPoint point: CGPoint) {
+    func press(atWindowPoint point: CGPoint, touchType: UITouch.TouchType = .direct,
+               timestamp: TimeInterval? = nil) {
         generation += 1
+        onPressTouch?(touchType, timestamp ?? ProcessInfo.processInfo.systemUptime)
         onPress?(previewPoint(fromWindowPoint: point))
     }
 
@@ -50,7 +57,9 @@ final class EarlyTouchTarget: NSObject {
         onMove?(translation)
     }
 
-    func release(scheduler: (TimeInterval, @escaping () -> Void) -> Void = EarlyTouchTarget.mainAfter) {
+    func release(timestamp: TimeInterval? = nil,
+                 scheduler: (TimeInterval, @escaping () -> Void) -> Void = EarlyTouchTarget.mainAfter) {
+        onReleaseTouch?(timestamp ?? ProcessInfo.processInfo.systemUptime)
         let pressGeneration = generation
         scheduler(Self.unhandledReleaseDelay) { [weak self] in
             guard let self, self.generation == pressGeneration,
@@ -414,6 +423,8 @@ enum EarlyTouchDiagnostics {
     }
 
     static func flush(force: Bool = false) {
+        // 스페이스바 진단도 같은 때 쓴다(키보드 내려감 · 앱 바꿈 · 손 뗌).
+        SpaceKeyDiagnostics.flush(force: force)
         guard isRecording, counts != Counts() || haptic != HapticCounts() else { return }
         let t = now()
         if !force, let last = lastWrite, t.timeIntervalSince(last) < writeInterval { return }
@@ -489,6 +500,227 @@ enum EarlyTouchDiagnostics {
     }()
 }
 
+// MARK: - 스페이스바 진단 (새모아 2026-11-30)
+
+/// 스페이스바 누름이 공백이 되었나 — 개발자 리포트의 「스페이스」 줄. 손가락 · 펜슬을 따로 센다.
+///
+/// 제보(아이패드 미니, 2026-11-30): 손가락은 괜찮은데 애플펜슬로 치면 띄어쓰기가 자주 빠진다.
+/// 누르면 스페이스바 색은 바뀌고(= 조기 시작이 받음) 양 끝 화살표는 못 봤다. 공백이 빠지는 길은 둘이다:
+/// - 미끄러짐: 8pt 넘게 옆으로 움직여 커서 옮기기로 바뀌었는데 커서가 한 칸도 안 움직임 — 예전엔 아무 일도
+///   안 일어났다. 지금은 공백으로 친다(「미끄러짐 살림」).
+/// - 사라짐: 뗀 뒤 0.3초에도 SwiftUI 가 이 누름을 처리하지 않아 공백 없이 정리(`EarlyTouchTarget.unhandledReleaseDelay`).
+///   그 뒤 SwiftUI 가 늦게 오면 공백이 늦게 들어간다(「그중 늦게 들어감」 — 다음 글자 뒤에 들어갈 수 있다).
+/// 「뗌→처리」는 손 뗀 때(`UITouch.timestamp`)부터 SwiftUI 뗌 처리까지 — 느리다는 느낌을 잰다. 글자는 남기지 않는다.
+enum SpaceKeyDiagnostics {
+    enum Kind: Int, CaseIterable {
+        case finger, pencil, other
+
+        init(_ type: UITouch.TouchType) {
+            switch type {
+            case .direct: self = .finger
+            case .pencil: self = .pencil
+            default: self = .other
+            }
+        }
+
+        var label: String {
+            switch self {
+            case .finger: return "손가락"
+            case .pencil: return "펜슬"
+            case .other: return "기타·모름"
+            }
+        }
+    }
+
+    enum Outcome: Equatable {
+        /// SwiftUI 뗌 → 공백.
+        case inserted
+        /// 커서가 안 움직인 미끄러짐(옆으로 움직인 거리, pt) → 공백.
+        case slipRescued(CGFloat)
+        /// 커서를 옮김 → 공백 없음(정상).
+        case cursorMoved
+        /// 뗀 뒤 SwiftUI 가 안 옴 → 공백 없음.
+        case dropped
+        /// 사라진 누름에 SwiftUI 가 늦게 와 공백이 늦게 들어감.
+        case late
+        /// 조기 시작 없이 SwiftUI 만 받은 누름(터치 종류 모름). 끝 결과는 따로 센다.
+        case swiftUIOnly
+    }
+
+    struct Counts: Equatable {
+        var inserted = 0
+        var slipRescued = 0
+        var slipMaxPt: CGFloat = 0
+        var cursorMoved = 0
+        var dropped = 0
+        var late = 0
+        var swiftUIOnly = 0
+        var endUnder50 = 0
+        var end50to150 = 0
+        var end150to300 = 0
+        var endOver300 = 0
+        var endMaxMs = 0.0
+
+        var presses: Int { inserted + slipRescued + cursorMoved + dropped }
+    }
+
+    private(set) static var counts = [Counts](repeating: Counts(), count: Kind.allCases.count)
+    /// 익스텐션만 센다(`EarlyTouchDiagnostics.startRecording`) — 앱 미리보기가 App Group 값을 덮지 않게.
+    static var isRecording: () -> Bool = { EarlyTouchDiagnostics.isRecording }
+    static var write: (String) -> Void = defaultWrite
+    static let defaultWrite: (String) -> Void = { KeyboardSettings.shared.recordSpaceKeyDiagnostic($0) }
+    static var now: () -> Date = Date.init
+    static let writeInterval: TimeInterval = 2
+    private(set) static var since: Date?
+    private static var lastWrite: Date?
+    private static var dirty = false
+
+    static func record(_ kind: Kind, _ outcome: Outcome, releaseToEndMs: Double? = nil) {
+        guard isRecording() else { return }
+        if since == nil { since = now() }
+        var c = counts[kind.rawValue]
+        switch outcome {
+        case .inserted: c.inserted += 1
+        case .slipRescued(let dx):
+            c.slipRescued += 1
+            c.slipMaxPt = max(c.slipMaxPt, dx)
+        case .cursorMoved: c.cursorMoved += 1
+        case .dropped: c.dropped += 1
+        case .late: c.late += 1
+        case .swiftUIOnly: c.swiftUIOnly += 1
+        }
+        if let ms = releaseToEndMs, ms >= 0 {
+            if ms < 50 { c.endUnder50 += 1 }
+            else if ms < 150 { c.end50to150 += 1 }
+            else if ms <= 300 { c.end150to300 += 1 }
+            else { c.endOver300 += 1 }
+            c.endMaxMs = max(c.endMaxMs, ms)
+        }
+        counts[kind.rawValue] = c
+        dirty = true
+        switch outcome {
+        case .dropped, .late, .slipRescued: flush(force: true)
+        default: flush()
+        }
+    }
+
+    static func flush(force: Bool = false) {
+        guard isRecording(), dirty else { return }
+        let t = now()
+        if !force, let last = lastWrite, t.timeIntervalSince(last) < writeInterval { return }
+        lastWrite = t
+        dirty = false
+        write(line())
+    }
+
+    static func line() -> String {
+        var parts: [String] = []
+        if let since { parts.append("\(formatter.string(from: since)) 부터") }
+        for kind in Kind.allCases {
+            let c = counts[kind.rawValue]
+            guard c != Counts() else { continue }
+            var p = "\(kind.label) 누름 \(c.presses): 공백 \(c.inserted)"
+            p += String(format: " · 미끄러짐 살림 %d (최대 %.0fpt)", c.slipRescued, c.slipMaxPt)
+            p += " · 커서 이동 \(c.cursorMoved) · 사라짐 \(c.dropped) (그중 늦게 들어감 \(c.late))"
+            if c.swiftUIOnly > 0 { p += " · 누름 시작 못 받음 \(c.swiftUIOnly)" }
+            p += String(format: " · 뗌→처리 50ms 아래 %d, 50~150ms %d, 150~300ms %d, 300ms 넘음 %d, 최대 %.0fms",
+                        c.endUnder50, c.end50to150, c.end150to300, c.endOver300, c.endMaxMs)
+            parts.append(p)
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    /// 테스트용.
+    static func resetForTesting(recording: Bool) {
+        isRecording = { recording }
+        write = defaultWrite
+        now = Date.init
+        counts = [Counts](repeating: Counts(), count: Kind.allCases.count)
+        since = nil
+        lastWrite = nil
+        dirty = false
+    }
+
+    private static let formatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "MM/dd HH:mm:ss"
+        return f
+    }()
+}
+
+/// 스페이스바 누름 하나의 흐름 — 조기 시작 · SwiftUI 시작 · 뗌 · 버림을 짝지어 `SpaceKeyDiagnostics` 에 넘기고,
+/// SwiftUI 뗌에서 공백을 넣을지 정한다. `SpaceKeyView` 가 `@State` 로 들고 있다(뷰 갱신 없음).
+final class SpaceKeyTrace {
+    private(set) var kind: SpaceKeyDiagnostics.Kind = .other
+    private var releaseUptime: TimeInterval?
+    private var swiftUIActive = false
+    private var awaitingLate = false
+    private var isLate = false
+    /// 이번 누름에서 커서를 한 칸이라도 옮겼나 (거리 이동 · 양끝 연속 이동).
+    var didMoveCursor = false
+    var uptime: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+
+    /// 조기 터치가 누름을 받았다.
+    func earlyPressed(touchType: UITouch.TouchType) {
+        kind = SpaceKeyDiagnostics.Kind(touchType)
+        releaseUptime = nil
+        awaitingLate = false
+        isLate = false
+    }
+
+    /// 조기 터치가 뗌을 받았다(`UITouch.timestamp`).
+    func released(at uptime: TimeInterval) {
+        releaseUptime = uptime
+    }
+
+    /// SwiftUI `onChanged` 마다. `wasPressed` = 그 전에 이미 눌린 상태였나(조기 시작이 먼저 받음).
+    func swiftUIChanged(wasPressed: Bool) {
+        guard !swiftUIActive else { return }
+        swiftUIActive = true
+        if awaitingLate {
+            awaitingLate = false
+            isLate = true
+        } else if !wasPressed {
+            kind = .other
+            releaseUptime = nil
+            SpaceKeyDiagnostics.record(.other, .swiftUIOnly)
+        }
+    }
+
+    /// SwiftUI `onEnded`. 공백을 넣을지 돌려준다 — 끌었어도 커서가 한 칸도 안 움직였으면 넣는다
+    /// (예전엔 8~12pt 미끄러짐에서 공백도 커서 이동도 없이 사라졌다).
+    func swiftUIEnded(didDrag: Bool, translationX: CGFloat) -> Bool {
+        defer {
+            swiftUIActive = false
+            didMoveCursor = false
+            isLate = false
+            releaseUptime = nil
+        }
+        let ms = releaseUptime.map { (uptime() - $0) * 1000 }
+        let outcome: SpaceKeyDiagnostics.Outcome
+        let insert: Bool
+        if didDrag && didMoveCursor {
+            outcome = .cursorMoved
+            insert = false
+        } else {
+            insert = true
+            if isLate { outcome = .late }
+            else if didDrag { outcome = .slipRescued(abs(translationX)) }
+            else { outcome = .inserted }
+        }
+        SpaceKeyDiagnostics.record(kind, outcome, releaseToEndMs: ms)
+        return insert
+    }
+
+    /// 뗀 뒤 0.3초에도 SwiftUI 가 안 왔다 — 공백 없이 정리됐다.
+    func unhandledRelease() {
+        swiftUIActive = false
+        didMoveCursor = false
+        awaitingLate = true
+        SpaceKeyDiagnostics.record(kind, .dropped)
+    }
+}
+
 /// 호스팅 뷰에 붙이는 조기 터치 인식기. 인식(.began)하지 않고 터치만 관찰한다.
 final class EarlyTouchRecognizer: UIGestureRecognizer, UIGestureRecognizerDelegate {
     private var tracked: [ObjectIdentifier: (target: EarlyTouchTarget, start: CGPoint)] = [:]
@@ -518,7 +750,7 @@ final class EarlyTouchRecognizer: UIGestureRecognizer, UIGestureRecognizerDelega
             }
             guard let target = lookup.target else { continue }
             tracked[ObjectIdentifier(touch)] = (target, point)
-            target.press(atWindowPoint: point)
+            target.press(atWindowPoint: point, touchType: touch.type, timestamp: touch.timestamp)
         }
     }
 
@@ -540,7 +772,7 @@ final class EarlyTouchRecognizer: UIGestureRecognizer, UIGestureRecognizerDelega
 
     private func finish(_ touches: Set<UITouch>) {
         for touch in touches {
-            tracked.removeValue(forKey: ObjectIdentifier(touch))?.target.release()
+            tracked.removeValue(forKey: ObjectIdentifier(touch))?.target.release(timestamp: touch.timestamp)
         }
         if tracked.isEmpty {
             state = .failed
@@ -563,6 +795,8 @@ private struct EarlyPressModifier: ViewModifier {
     let onMove: (CGSize) -> Void
     let isStillPressed: () -> Bool
     let onUnhandledRelease: () -> Void
+    let onPressTouch: ((UITouch.TouchType, TimeInterval) -> Void)?
+    let onReleaseTouch: ((TimeInterval) -> Void)?
     @State private var target = EarlyTouchTarget()
 
     func body(content: Content) -> some View {
@@ -572,6 +806,8 @@ private struct EarlyPressModifier: ViewModifier {
         let _ = target.onMove = onMove
         let _ = target.isStillPressed = isStillPressed
         let _ = target.onUnhandledRelease = onUnhandledRelease
+        let _ = target.onPressTouch = onPressTouch
+        let _ = target.onReleaseTouch = onReleaseTouch
         content
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { target.windowFrame = $0 }
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("keyboardPreview")) } action: { target.previewFrame = $0 }
@@ -587,13 +823,19 @@ extension View {
     ///   - onMove: 누른 지점부터의 이동량(창 좌표).
     ///   - isStillPressed: 뗀 뒤 0.3초에 아직 눌린 상태인지 = SwiftUI 가 처리하지 않았는지.
     ///   - onUnhandledRelease: 그 경우의 뒷정리(입력 확정 없이).
+    ///   - onPressTouch: 누른 터치의 종류 · 때 (`onPress` 바로 앞). 진단용.
+    ///   - onReleaseTouch: 뗀 때. 진단용.
     func earlyPress(onPress: @escaping (CGPoint) -> Void,
                     onMove: @escaping (CGSize) -> Void = { _ in },
                     isStillPressed: @escaping () -> Bool,
-                    onUnhandledRelease: @escaping () -> Void) -> some View {
+                    onUnhandledRelease: @escaping () -> Void,
+                    onPressTouch: ((UITouch.TouchType, TimeInterval) -> Void)? = nil,
+                    onReleaseTouch: ((TimeInterval) -> Void)? = nil) -> some View {
         modifier(EarlyPressModifier(onPress: onPress, onMove: onMove,
                                     isStillPressed: isStillPressed,
-                                    onUnhandledRelease: onUnhandledRelease))
+                                    onUnhandledRelease: onUnhandledRelease,
+                                    onPressTouch: onPressTouch,
+                                    onReleaseTouch: onReleaseTouch))
     }
 }
 

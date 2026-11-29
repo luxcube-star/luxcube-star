@@ -48,6 +48,7 @@ final class KeyboardSettings: ObservableObject {
         static let earlyTouchDelayedSince = "earlyTouchDelayedSince"
         static let earlyTouchDelayedMisses = "earlyTouchDelayedMisses"
         static let hapticDiagnostic = "hapticDiagnostic"
+        static let spaceKeyDiagnostic = "spaceKeyDiagnostic"
         static let autoCapitalizeDiagnostic = "autoCapitalizeDiagnostic"
         static let predictionDiagnostic = "predictionDiagnostic"
         static let bracketReturnDiagnostic = "bracketReturnDiagnostic"
@@ -814,6 +815,15 @@ final class KeyboardSettings: ObservableObject {
 
     var hapticDiagnostic: String? {
         defaults.string(forKey: Keys.hapticDiagnostic)
+    }
+
+    /// 스페이스바 누름이 공백이 되었나 — 손가락 · 펜슬 따로 (`SpaceKeyDiagnostics.line`, 새모아 2026-11-30).
+    func recordSpaceKeyDiagnostic(_ text: String) {
+        defaults.set(text, forKey: Keys.spaceKeyDiagnostic)
+    }
+
+    var spaceKeyDiagnostic: String? {
+        defaults.string(forKey: Keys.spaceKeyDiagnostic)
     }
 
     /// 저장된 지연 기록의 (실행 시작 시각, 아래쪽 놓침 수). 예전 판이 쓴 기록엔 없다 → nil(바꿔도 됨).
