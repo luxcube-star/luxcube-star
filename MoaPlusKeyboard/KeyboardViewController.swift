@@ -116,6 +116,12 @@ class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedback {
         // appearance.
         KeyboardSettings.shared.loadAll(reason: .keyboardAppeared)
         applyAppearanceMode()
+        // 커스텀 클릭음은 세션 활성화(동기)·시스템 사운드 등록을 첫 키 입력 전에 끝내 둔다. 소리는 내지 않는다.
+        let sound = KeyboardSettings.shared
+        if sound.clickSoundEnabled, sound.customClickSoundEnabled, hasFullAccess {
+            ClickSoundPlayer.shared.prepare(sound.customClickSound, volume: sound.clickSoundVolume,
+                                            headphonesUseMediaVolume: sound.customClickSoundHeadphonesUseMediaVolume)
+        }
         // `viewDidLoad` 시점에는 아직 레이아웃 전이라 `safeAreaInsets.bottom` 이 0 이고,
         // 첫 제약 상수가 여백만큼 짧게 잡힌다. `viewSafeAreaInsetsDidChange` 가
         // 곧바로 키우므로 결과는 같지만 한 번의 정착 과정을 거친다 — 위 999 우선순위
@@ -380,6 +386,9 @@ class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedback {
     }
 
     deinit {
+        // UIKit 은 UIInputViewController 가 해제된 뒤에도 그 `view` 를 놓지 않는다(빈 컨트롤러도 같다, iOS 27.2 실측).
+        // 떼지 않으면 키보드를 새로 만들 때마다 SwiftUI 트리·뷰모델이 통째로(~3MB) 프로세스에 쌓인다 (이슈 #28·#63·#64).
+        keyboardView?.view.removeFromSuperview()
         if let hostForegroundObserver {
             NotificationCenter.default.removeObserver(hostForegroundObserver)
         }
@@ -488,11 +497,14 @@ class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedback {
     }
 
     private func setupKeyboardView() {
+        let earlyTouch = EarlyTouchRecognizer()
         let rootView = KeyboardView(
             viewModel: viewModel,
             gestureState: viewModel.gestureState,
             popupState: viewModel.popupState
-        ).ignoresSafeArea(.all)
+        )
+        .environment(\.earlyTouchRegistry, earlyTouch.registry)
+        .ignoresSafeArea(.all)
         let hostingController = UIHostingController(rootView: rootView)
         hostingController.view.backgroundColor = .clear
         hostingController.view.translatesAutoresizingMaskIntoConstraints = false
@@ -500,7 +512,7 @@ class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedback {
         addChild(hostingController)
         view.addSubview(hostingController.view)
         // 하단 절반 키의 누름 시작을 SwiftUI 인식 대기 없이 받는다 (`EarlyTouch.swift`).
-        hostingController.view.addGestureRecognizer(EarlyTouchRecognizer())
+        hostingController.view.addGestureRecognizer(earlyTouch)
         EarlyTouchDiagnostics.startRecording()
         hostingController.didMove(toParent: self)
 
@@ -620,10 +632,15 @@ extension KeyboardViewController: KeyboardViewModelDelegate {
         HapticManager.shared.playLongPress()
     }
 
+    /// 커스텀음은 전체 접근이 켜져 있을 때만 — 꺼져 있으면 App Group 이 막혀 이 설정이 애초에
+    /// 키보드에 오지 않고, 세션을 켤 근거도 없다. 그 밖에는 기본음(1104).
     private func playClickSoundIfEnabled() {
-        if KeyboardSettings.shared.clickSoundEnabled {
-            AudioServicesPlaySystemSound(KeyboardMetrics.clickSoundID)
-        }
+        let settings = KeyboardSettings.shared
+        guard settings.clickSoundEnabled else { return }
+        ClickSoundPlayer.playKeyClick(
+            custom: settings.customClickSoundEnabled && hasFullAccess ? settings.customClickSound : nil,
+            volume: settings.clickSoundVolume,
+            headphonesUseMediaVolume: settings.customClickSoundHeadphonesUseMediaVolume)
     }
 
     func moveCursor(by offset: Int) {
