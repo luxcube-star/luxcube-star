@@ -22,10 +22,21 @@ final class EarlyTouchIsolationTests: XCTestCase {
         let current = try show()
         defer { old.window.isHidden = true; current.window.isHidden = true }
 
-        let point = CGPoint(x: 150, y: 130)
+        // 새모아: 원모아의 고정 자리 (150, 130) 은 새모아 배치(추천 줄 등)에서 키 사이 틈에 떨어질 수 있어
+        // 지금 키보드에 키가 있는 자리를 찾아 쓴다. 키가 하나도 없으면(등록 누락 = 진짜 버그) 아래에서 실패한다.
+        let probe = current.registry.lookup(atWindowPoint: CGPoint(x: 150, y: 130))
+        XCTAssertGreaterThan(probe.registered, 0, "지금 키보드에 등록된 키가 없다")
+        var point = CGPoint(x: 150, y: 130)
+        search: for y in stride(from: 100.0, through: 250.0, by: 10.0) {
+            for x in stride(from: 100.0, through: 300.0, by: 10.0) {
+                let p = CGPoint(x: x, y: y)
+                if current.registry.lookup(atWindowPoint: p).target != nil { point = p; break search }
+            }
+        }
         let oldHit = old.registry.lookup(atWindowPoint: point)
         let hit = current.registry.lookup(atWindowPoint: point)
-        XCTAssertNotNil(hit.target)
+        XCTAssertNotNil(hit.target,
+                        "등록 \(probe.registered) · (150,130) 에서 가장 가까운 키까지 \(String(describing: probe.nearestOffset))")
         XCTAssertNotNil(oldHit.target, "옛 키보드의 키도 같은 자리에 살아 있다 — 이 테스트의 전제")
         XCTAssertEqual(hit.containing, 1)
         XCTAssertFalse(hit.target === oldHit.target)
