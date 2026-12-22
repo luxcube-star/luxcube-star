@@ -884,6 +884,11 @@ v2.2.5 까지 ↗/↘ 를 꺼도 ㅣ/ㅡ 가 들어갔다 — `normalizedDirecti
   「새모아가 알아차린 것」(`PredictionRecognitionSection`, 학습 파일을 읽기만). 가드 `PredictionRecognitionTests` · `KeyboardViewModelPredictionTests.testRecognition_*`
 - 추천 선택은 조합 상태를 버리고(`commitCurrent` 아님 — 약어 엔진에 흘리지 않기 위해) 화면의 입력 중 단어를 지운 뒤 단어 + 스페이스.
 - 저장은 App Group 파일 우선, 실패하면 익스텐션 로컬. 로컬 파일을 읽지 못하면(기기 보호) 저장을 막아 덮어쓰기를 피한다.
+- **예전 판으로 되돌려도 학습 자료를 안 지운다** (사용자 결정 131, 2026-12-23): 판 번호가 이 판보다 높은 파일(공유 · 로컬 어디든)은 읽지 않고
+  저장을 막는다(`PredictionStore.Loaded.newerVersionFiles`). 모델로 해석 못 하는 새 형식도 `StoredFileHeader` 가 판 번호만 따로 읽어 같게 다룬다 —
+  예전엔 `.corrupted` 로 보아 빈 모델로 덮어썼다. 판 번호도 못 읽는 깨진 파일은 덮어써도 된다. 앱의 「학습 데이터 지우기」는 그대로 지우고(공유는 앱이 직접),
+  키보드 로컬 새 판 파일은 토큰이 **그 파일이 반영한 토큰과 다를 때만** 지우고 저장을 다시 연다(`applyPredictionResetIfNeeded`). 버릇 맞추기
+  (`GestureHabitStore.loadChecked`)도 같은 규칙 — 새 판이 반영 안 한 「처음으로」만 새 판 파일을 지운다. 판을 올리면 `currentVersion` 을 올릴 것 (`StoreNewerVersionTests`)
 - **「학습 내용」 화면 (새모아, 2026-11-12 「학습한 단어」로 만듦 · 2026-11-13 구절을 더하며 이름 바꿈)** `MoaPlus/Settings/PredictionWordsView.swift`. 앱은 학습 파일을
   **직접 고치지 않는다** — 키보드가 모델을 메모리에 들고 있다가 통째로 덮어써 지워진다. 앱은 `PredictionStore.appendEdit`
   로 App Group `prediction-edits.json` 에 번호 붙은 요청(`PredictionEditRequest`: add / delete / rename)을 남기고, 키보드가

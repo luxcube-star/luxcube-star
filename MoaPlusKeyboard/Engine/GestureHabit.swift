@@ -624,19 +624,66 @@ enum GestureHabitStore {
             .appendingPathComponent(editsFileName)
     }
 
-    /// 저장된 값. 둘 다 있으면 오타를 더 많이 센 쪽.
-    static func load() -> GestureHabitModel {
-        let models = [sharedFileURL, localFileURL].compactMap { url -> GestureHabitModel? in
-            guard let url, let data = try? Data(contentsOf: url) else { return nil }
-            return try? JSONDecoder().decode(GestureHabitModel.self, from: data)
-        }
-        return models.max(by: { $0.observedCount < $1.observedCount }) ?? GestureHabitModel()
+    /// 새 판이 쓴 맞춘 값 파일 하나 (사용자 결정 131 — 예전 판으로 되돌려도 지우지 않음).
+    struct NewerVersionFile: Equatable {
+        let url: URL
+        /// 그 판이 반영한 앱 요청 번호 — 이보다 뒤에 남긴 「처음으로」 만 그 파일을 지운다.
+        let appliedEditId: Int
     }
 
-    /// 앱 화면용 — App Group 파일만 읽는다(키보드 로컬 파일은 앱이 못 본다).
+    /// 저장된 값. 둘 다 있으면 오타를 더 많이 센 쪽.
+    static func load() -> GestureHabitModel {
+        loadChecked().model
+    }
+
+    /// `load()` + 새 판 파일 목록. 판 번호가 이 판보다 높은 파일은 (해석할 수 있어도) 읽지 않고,
+    /// 호출하는 쪽은 그 파일이 남아 있는 동안 저장하지 않는다 — 예전 판이 새 판 자료를 덮어쓰지 않게.
+    static func loadChecked() -> (model: GestureHabitModel, newerVersionFiles: [NewerVersionFile]) {
+        loadChecked(urls: [sharedFileURL, localFileURL])
+    }
+
+    /// 테스트용 — 파일 위치를 바꿔 끼운다.
+    static func loadChecked(urls: [URL?]) -> (model: GestureHabitModel, newerVersionFiles: [NewerVersionFile]) {
+        var models: [GestureHabitModel] = []
+        var newer: [NewerVersionFile] = []
+        for url in urls {
+            guard let url, let data = try? Data(contentsOf: url) else { continue }
+            if let header = StoredFileHeader.read(data), let version = header.version,
+               version > GestureHabitModel.currentVersion {
+                newer.append(NewerVersionFile(url: url, appliedEditId: header.appliedEditId ?? 0))
+                continue
+            }
+            if let model = try? JSONDecoder().decode(GestureHabitModel.self, from: data) {
+                models.append(model)
+            }
+        }
+        return (models.max(by: { $0.observedCount < $1.observedCount }) ?? GestureHabitModel(), newer)
+    }
+
+    /// 앱 화면용 — App Group 파일만 읽는다(키보드 로컬 파일은 앱이 못 본다). 새 판 파일은 nil.
     static func loadShared() -> GestureHabitModel? {
-        guard let url = sharedFileURL, let data = try? Data(contentsOf: url) else { return nil }
+        guard let url = sharedFileURL, let data = try? Data(contentsOf: url),
+              !StoredFileHeader.isNewer(data, than: GestureHabitModel.currentVersion) else { return nil }
         return try? JSONDecoder().decode(GestureHabitModel.self, from: data)
+    }
+
+    /// 앱에서 새 판이 반영하지 않은 「처음으로」(사용자가 일부러 지움)가 있으면 그 새 판 파일을 지운다.
+    /// 남은 새 판 파일을 돌려준다(비었으면 저장을 다시 열어도 된다).
+    static func deleteNewerVersionFiles(_ files: [NewerVersionFile],
+                                        for edits: [GestureHabitEditRequest]) -> [NewerVersionFile] {
+        files.filter { file in
+            let resetAfter = edits.contains { request in
+                guard request.id > file.appliedEditId, case .resetAll = request.edit else { return false }
+                return true
+            }
+            guard resetAfter else { return true }
+            do {
+                try FileManager.default.removeItem(at: file.url)
+                return false
+            } catch {
+                return FileManager.default.fileExists(atPath: file.url.path)
+            }
+        }
     }
 
     static func save(_ model: GestureHabitModel) {
@@ -658,7 +705,9 @@ enum GestureHabitStore {
     @discardableResult
     static func appendEdit(_ edit: GestureHabitEdit) -> Bool {
         guard let url = editsFileURL else { return false }
-        let applied = loadShared()?.appliedEditId ?? 0
+        // 새 판 파일은 해석하지 않고 반영 번호만 읽는다 (사용자 결정 131).
+        let applied: Int = sharedFileURL.flatMap { try? Data(contentsOf: $0) }
+            .flatMap { StoredFileHeader.read($0)?.appliedEditId } ?? 0
         var edits = loadEdits()
         let nextId = max(edits.map(\.id).max() ?? 0, applied) + 1
         edits.removeAll { $0.id <= applied }

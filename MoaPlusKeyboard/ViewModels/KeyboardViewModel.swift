@@ -281,9 +281,14 @@ class KeyboardViewModel: ObservableObject {
     private lazy var predictionEngine: PredictionEngine = {
         let loaded = PredictionStore.load()
         self.predictionStoreWritable = loaded.isWritable
+        self.predictionNewerVersionFiles = loaded.newerVersionFiles
+        self.predictionHasUnreadableLocal = loaded.hasUnreadableLocal
         return PredictionEngine(model: loaded.model)
     }()
     private var predictionStoreWritable = true
+    /// 새 판이 쓴 학습 파일 — 남아 있는 동안 저장하지 않는다 (사용자 결정 131, 예전 판으로 되돌린 경우).
+    private var predictionNewerVersionFiles: [PredictionStore.NewerVersionFile] = []
+    private var predictionHasUnreadableLocal = false
 
     // MARK: Gesture habit (긋기 버릇 맞추기, 개선 방안 13번)
 
@@ -292,8 +297,14 @@ class KeyboardViewModel: ObservableObject {
     enum GestureHabitPersistence { case off, readOnly, readWrite }
     var gestureHabitPersistence: GestureHabitPersistence = .off
     private lazy var habitLearner: GestureHabitLearner = {
-        gestureHabitPersistence == .off ? GestureHabitLearner() : GestureHabitLearner(model: GestureHabitStore.load())
+        guard gestureHabitPersistence != .off else { return GestureHabitLearner() }
+        let loaded = GestureHabitStore.loadChecked()
+        self.habitNewerVersionFiles = loaded.newerVersionFiles
+        return GestureHabitLearner(model: loaded.model)
     }()
+    /// 새 판이 쓴 맞춘 값 파일 — 남아 있는 동안 저장하지 않는다 (사용자 결정 131, 예전 판으로 되돌린 경우).
+    private var habitNewerVersionFiles: [GestureHabitStore.NewerVersionFile] = []
+    private var habitStoreWritable: Bool { gestureHabitPersistence == .readWrite && habitNewerVersionFiles.isEmpty }
     private let habitTracker = GestureHabitTracker()
     private var habitDirty = false
     /// 스페이스·엔터·문장부호를 쳐서 단어 하나가 끝났을 수 있음. 다음 갱신에서 학습한다.
@@ -1809,7 +1820,7 @@ class KeyboardViewModel: ObservableObject {
         }
         habitDirty = true
         // 한 걸음 맞췄으면 바로 저장한다 — 키보드가 닫히기 전에 꺼져도 맞춘 값이 남게.
-        if event != nil, gestureHabitPersistence == .readWrite {
+        if event != nil, habitStoreWritable {
             habitDirty = false
             GestureHabitStore.save(habitLearner.model)
         }
@@ -1818,7 +1829,7 @@ class KeyboardViewModel: ObservableObject {
     /// 키보드가 닫힐 때: 센 것 · 맞춘 것을 저장하고, 짝짓기 기록을 비운다.
     private func flushGestureHabit() {
         habitTracker.reset()
-        guard habitDirty, gestureHabitPersistence == .readWrite else { return }
+        guard habitDirty, habitStoreWritable else { return }
         habitDirty = false
         GestureHabitStore.save(habitLearner.model)
     }
@@ -1828,6 +1839,11 @@ class KeyboardViewModel: ObservableObject {
         guard !previewMode, gestureHabitPersistence == .readWrite else { return }
         let edits = GestureHabitStore.loadEdits()
         guard !edits.isEmpty, habitLearner.apply(edits: edits) else { return }
+        // 새 판 파일은 그 판이 반영하지 않은 「처음으로」(사용자가 일부러 지움)가 있을 때만 지운다 (사용자 결정 131).
+        if !habitNewerVersionFiles.isEmpty {
+            habitNewerVersionFiles = GestureHabitStore.deleteNewerVersionFiles(habitNewerVersionFiles, for: edits)
+        }
+        guard habitStoreWritable else { return }
         GestureHabitStore.save(habitLearner.model)
     }
 
@@ -2086,6 +2102,15 @@ class KeyboardViewModel: ObservableObject {
     /// 메인 앱에서 "학습 데이터 지우기"를 눌렀으면 키보드 쪽 학습 데이터도 비운다.
     private func applyPredictionResetIfNeeded(token: String) {
         guard !token.isEmpty, token != predictionEngine.model.appliedResetToken else { return }
+        // 앱에서 일부러 지웠다 — 새 판 파일도 그 판이 이 지우기를 반영하지 않았으면 지우고 저장을 다시 연다
+        // (사용자 결정 131). 이미 반영했으면(그 판이 지운 뒤 다시 배운 자료) 남겨 두고 계속 저장하지 않는다.
+        if !predictionNewerVersionFiles.isEmpty {
+            predictionNewerVersionFiles = PredictionStore.deleteNewerVersionFiles(
+                predictionNewerVersionFiles, forResetToken: token)
+            if predictionNewerVersionFiles.isEmpty, !predictionHasUnreadableLocal {
+                predictionStoreWritable = true
+            }
+        }
         predictionEngine.reset(appliedResetToken: token)
         lastLearnedSignature = nil
         heldPrediction = nil
