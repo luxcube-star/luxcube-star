@@ -975,6 +975,11 @@ v2.2.5 까지 ↗/↘ 를 꺼도 ㅣ/ㅡ 가 들어갔다 — `normalizedDirecti
 - 하지 않는 때: 설정 OFF(`autoSpaceOnPauseEnabled`, 기본 ON) · 한글 모드 아님 · 맨 끝이 한글 아님 · 천지인 ㆍ 조합 중 · 커서 뒤 같은 줄에 글 있음 · `hostAllowsLearning()` false(이메일 · 주소 · 전화 · 비밀번호 · 인증번호).
 - 백스페이스 → `autoSpacePausedByBackspace`. 직접 스페이스 · 엔터 · 추천 고르기로 풀린다.
 - 저절로 띈 바로 뒤 `. , ? !` 는 그 공백을 지우고 붙인다(`inputSymbol`). 바로 뒤 스페이스는 지금처럼 마침표 단축(사용자 결정).
+- **리포트 「저절로 띄기」 줄** (2026-12-23 사용자 결정 112, 제보 「됐다 안 됐다 한다」): `AutoSpaceDiagnostics`(Utilities) 가 예약 시도 · 예약 · 띄움 · 키 눌러 취소 ·
+  그 밖에 취소 · 다시 예약 · 안 한 까닭별 건수(괄호 = 1초 뒤 띄울 때 막힘)를 **숫자만** 센다. 까닭은 가드 차례 그대로 — 예약과 띄우기가 같이 쓰는
+  `autoSpaceSessionBlockReason()`(미리보기 · 한글 모드 아님 · 백스페이스 뒤 멈춤 · 설정 꺼짐) 뒤에 띄울 때만 입력란 막음 · ㆍ 조합 중 · 맨 끝 한글 아님 ·
+  커서 뒤 같은 줄 글. 가드를 더하면 까닭도 더할 것. 취소는 `cancelAutoSpace(_:)` 의 까닭(기다리던 것이 있을 때만 셈). 익스텐션만 세고 2초 간격으로 쓴다
+  (`SpaceKeyDiagnostics` 와 같음, `EarlyTouchDiagnostics.flush` 가 같이 씀). 가드 `AutoSpaceDiagnosticsTests`
 - **추천 고르기가 붙인 공백도 같다** (개선 방안 9번, 사용자 결정 2026-11-13): `acceptPrediction` 이 `autoSpaceJustInserted` 를 세운다 — 이름과 달리 "바로 뒤 문장부호를 붙여도 되는 공백" 표시. 직접 친 스페이스 · 다른 입력 · 커서 이동(`moveCursor`)이 끈다 (`KeyboardViewModelPredictionTests.testAcceptPrediction_then*`).
 
 ### 커서 이동 / 약어 리셋 패턴

@@ -2151,26 +2151,42 @@ class KeyboardViewModel: ObservableObject {
     private(set) var autoSpaceJustInserted = false
 
     private func scheduleAutoSpace() {
-        cancelAutoSpace()
-        guard !previewMode, keyboardMode == .korean, !autoSpacePausedByBackspace,
-              KeyboardSettings.shared.autoSpaceOnPauseEnabled else { return }
+        cancelAutoSpace(.rescheduled)
+        if let reason = autoSpaceSessionBlockReason() {
+            AutoSpaceDiagnostics.skipped(reason, at: .schedule)
+            return
+        }
         let work = DispatchWorkItem { [weak self] in
             self?.autoSpaceWorkItem = nil
             self?.insertAutoSpaceIfAppropriate()
         }
         autoSpaceWorkItem = work
+        AutoSpaceDiagnostics.scheduled()
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.autoSpaceDelay, execute: work)
     }
 
+    /// 예약 · 띄우기 둘 다 거치는 가드 — 차례가 곧 리포트 「저절로 띄기」 줄의 까닭 차례다.
+    private func autoSpaceSessionBlockReason() -> AutoSpaceDiagnostics.Reason? {
+        if previewMode { return .preview }
+        if keyboardMode != .korean { return .notKorean }
+        if autoSpacePausedByBackspace { return .pausedByBackspace }
+        if !KeyboardSettings.shared.autoSpaceOnPauseEnabled { return .settingOff }
+        return nil
+    }
+
     /// 기다리던 저절로 띄기를 취소한다. 키보드가 내려갈 때도 부른다.
-    func cancelAutoSpace() {
-        autoSpaceWorkItem?.cancel()
+    /// `cause` 는 리포트 「저절로 띄기」 줄의 셈에만 쓴다(기다리던 것이 있을 때만 센다).
+    func cancelAutoSpace(_ cause: AutoSpaceDiagnostics.CancelCause = .other) {
+        if let work = autoSpaceWorkItem {
+            work.cancel()
+            AutoSpaceDiagnostics.cancelled(cause)
+        }
         autoSpaceWorkItem = nil
     }
 
     /// 키보드가 내려갈 때: 기다리던 것을 취소하고, 백스페이스로 멈춘 상태도 푼다(다음에 열면 새로 시작).
     func endAutoSpaceSession() {
-        cancelAutoSpace()
+        cancelAutoSpace(.other)
         autoSpacePausedByBackspace = false
         autoSpaceJustInserted = false
     }
@@ -2178,13 +2194,17 @@ class KeyboardViewModel: ObservableObject {
     /// 시간이 다 됐다: 조건이 맞으면 스페이스를 친 것처럼 띄운다. 띄웠으면 `true`.
     @discardableResult
     func insertAutoSpaceIfAppropriate() -> Bool {
-        guard !previewMode, keyboardMode == .korean, !autoSpacePausedByBackspace,
-              KeyboardSettings.shared.autoSpaceOnPauseEnabled,
-              delegate?.hostAllowsLearning() ?? false else { return false }
+        func skip(_ reason: AutoSpaceDiagnostics.Reason) -> Bool {
+            AutoSpaceDiagnostics.skipped(reason, at: .fire)
+            return false
+        }
+        if let reason = autoSpaceSessionBlockReason() { return skip(reason) }
+        guard delegate?.hostAllowsLearning() ?? false else { return skip(.hostBlocked) }
         // 천지인 조합 중 표시("ㅇㆍㆍ")는 아직 끝난 글자가 아니다.
-        guard !composer.composingDisplay.contains("ㆍ") else { return false }
-        guard let last = delegate?.textBeforeCursor()?.last, Self.isHangul(last) else { return false }
-        if let after = delegate?.textAfterCursor(), let next = after.first, !next.isNewline { return false }
+        guard !composer.composingDisplay.contains("ㆍ") else { return skip(.dotComposing) }
+        guard let last = delegate?.textBeforeCursor()?.last, Self.isHangul(last) else { return skip(.lastNotHangul) }
+        if let after = delegate?.textAfterCursor(), let next = after.first, !next.isNewline { return skip(.textAfterCursor) }
+        AutoSpaceDiagnostics.inserted()
         inputSpace()
         autoSpaceJustInserted = true
         schedulePredictionRefresh()
@@ -2474,7 +2494,7 @@ class KeyboardViewModel: ObservableObject {
     /// 지우고 자동 반복으로 이어지는 구조라, 반복 틱마다 울려야 하기 때문이다.
     func keyPressFeedback() {
         // 키를 누르는 순간 기다리던 저절로 띄기를 멈춘다 (누른 채 긋거나 끄는 동안 띄지 않게).
-        cancelAutoSpace()
+        cancelAutoSpace(.keyPress)
         if previewMode { return }
         triggerHapticFeedback()
     }
@@ -2484,7 +2504,7 @@ class KeyboardViewModel: ObservableObject {
     /// 없음). 기능행 키가 환경 값 `layerSwitchPressFeedback` 으로 부른다 — `keyPressFeedback()` 과
     /// 같은 자리(누름 시점, 키 하나에 한 번)이고, 입력 메서드(`toggleLetterMode` 등)는 울리지 않는다.
     func layerSwitchPressFeedback() {
-        cancelAutoSpace()
+        cancelAutoSpace(.keyPress)
         if previewMode { return }
         delegate?.triggerLayerSwitchFeedback()
     }

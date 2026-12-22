@@ -49,6 +49,7 @@ final class KeyboardSettings: ObservableObject {
         static let earlyTouchDelayedMisses = "earlyTouchDelayedMisses"
         static let hapticDiagnostic = "hapticDiagnostic"
         static let spaceKeyDiagnostic = "spaceKeyDiagnostic"
+        static let autoSpaceDiagnostic = "autoSpaceDiagnostic"
         static let autoCapitalizeDiagnostic = "autoCapitalizeDiagnostic"
         static let predictionDiagnostic = "predictionDiagnostic"
         static let bracketReturnDiagnostic = "bracketReturnDiagnostic"
@@ -858,6 +859,15 @@ final class KeyboardSettings: ObservableObject {
 
     var spaceKeyDiagnostic: String? {
         defaults.string(forKey: Keys.spaceKeyDiagnostic)
+    }
+
+    /// 멈추면 저절로 띄기 — 예약 · 띄움 · 취소 · 안 한 까닭별 건수, 숫자만 (`AutoSpaceDiagnostics.line`, 새모아 2026-12-23).
+    func recordAutoSpaceDiagnostic(_ text: String) {
+        defaults.set(text, forKey: Keys.autoSpaceDiagnostic)
+    }
+
+    var autoSpaceDiagnostic: String? {
+        defaults.string(forKey: Keys.autoSpaceDiagnostic)
     }
 
     /// 저장된 지연 기록의 (실행 시작 시각, 아래쪽 놓침 수). 예전 판이 쓴 기록엔 없다 → nil(바꿔도 됨).
