@@ -435,9 +435,10 @@ enum EarlyTouchDiagnostics {
     }
 
     static func flush(force: Bool = false) {
-        // 스페이스바 · 저절로 띄기 진단도 같은 때 쓴다(키보드 내려감 · 앱 바꿈 · 손 뗌).
+        // 스페이스바 · 저절로 띄기 · 오타 진단도 같은 때 쓴다(키보드 내려감 · 앱 바꿈 · 손 뗌).
         SpaceKeyDiagnostics.flush(force: force)
         AutoSpaceDiagnostics.flush(force: force)
+        TypoDiagnostics.flush(force: force)
         guard isRecording, counts != Counts() || haptic != HapticCounts() else { return }
         let t = now()
         if !force, let last = lastWrite, t.timeIntervalSince(last) < writeInterval { return }

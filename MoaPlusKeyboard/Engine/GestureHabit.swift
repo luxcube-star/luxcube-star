@@ -475,6 +475,19 @@ final class GestureHabitTracker {
         var deleted: [Character] = []
     }
 
+    /// 지우고 다시 친 한 번이 어떻게 끝났나 — 「오타 세기」(`TypoDiagnostics`)가 받는다. 글자는 메모리에서만 맞대고 저장하지 않는다.
+    enum EpisodeEnd: Equatable {
+        /// 다시 친 글이 끝났다 — 지운 글과 같은 길이 앞부분을 맞댄다.
+        case compared(deleted: [Character], retyped: [Character])
+        /// `maxDeletedCharacters` 를 넘게 지웠다.
+        case tooManyDeleted
+        /// 다시 치는 도중 지운 자리 앞 글이 바뀌어(입력란 비움 등) 맞대지 못했다.
+        case abandoned
+    }
+
+    /// 버릇 맞추기 판정과 따로 — 돌려주는 짝(`tick`)은 바뀌지 않는다.
+    var onEpisodeEnded: ((EpisodeEnd) -> Void)?
+
     private var records: [Record] = []
     private var nextSeq = 0
     private var episode: Episode?
@@ -520,19 +533,29 @@ final class GestureHabitTracker {
             // 지우기를 멈추고 다시 치기 시작했다 — 지운 글을 정한다.
             let p = Self.commonPrefixLength(current.snapshot, current.afterDelete)
             let deleted = Array(current.snapshot[p...])
-            guard !deleted.isEmpty, deleted.count <= Self.maxDeletedCharacters else { episode = nil; return nil }
+            guard !deleted.isEmpty else { episode = nil; return nil }
+            guard deleted.count <= Self.maxDeletedCharacters else {
+                episode = nil
+                onEpisodeEnded?(.tooManyDeleted)
+                return nil
+            }
             current.prefixLength = p
             current.deleted = deleted
             episode = current
         }
 
         guard let p = current.prefixLength else { return nil }
-        guard chars.count >= p, Array(chars[..<p]) == Array(current.snapshot[..<p]) else { episode = nil; return nil }
+        guard chars.count >= p, Array(chars[..<p]) == Array(current.snapshot[..<p]) else {
+            episode = nil
+            onEpisodeEnded?(.abandoned)
+            return nil
+        }
         let region = Array(chars[p...])
         let deleted = current.deleted
         let finished = region.count > deleted.count || (region.count == deleted.count && composerIdle)
         guard finished else { return nil }
         episode = nil
+        onEpisodeEnded?(.compared(deleted: deleted, retyped: Array(region.prefix(deleted.count))))
         return pair(deleted: deleted, retyped: Array(region.prefix(deleted.count)),
                     offset: p, startSeq: current.startSeq)
     }

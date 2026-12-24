@@ -305,7 +305,12 @@ class KeyboardViewModel: ObservableObject {
     /// 새 판이 쓴 맞춘 값 파일 — 남아 있는 동안 저장하지 않는다 (사용자 결정 131, 예전 판으로 되돌린 경우).
     private var habitNewerVersionFiles: [GestureHabitStore.NewerVersionFile] = []
     private var habitStoreWritable: Bool { gestureHabitPersistence == .readWrite && habitNewerVersionFiles.isEmpty }
-    private let habitTracker = GestureHabitTracker()
+    /// 지운 글 · 다시 친 글 짝짓기. 버릇 맞추기를 꺼도 돈다 — 「오타 세기」(`TypoDiagnostics`)가 끝난 맞대기를 받는다.
+    private let habitTracker: GestureHabitTracker = {
+        let tracker = GestureHabitTracker()
+        tracker.onEpisodeEnded = { TypoDiagnostics.episodeEnded($0) }
+        return tracker
+    }()
     private var habitDirty = false
     /// 스페이스·엔터·문장부호를 쳐서 단어 하나가 끝났을 수 있음. 다음 갱신에서 학습한다.
     private var pendingPredictionLearn = false
@@ -1793,7 +1798,9 @@ class KeyboardViewModel: ObservableObject {
                 rotationOffset: analyzer.settings.recognizerRotationOffset(forColumn: analyzer.columnId),
                 fourWay: analyzer.settings.swipeProfile.fourWayMode))
         }
-        guard !previewMode, KeyboardSettings.shared.gestureHabitEnabled else { return }
+        // 버릇 맞추기를 꺼도 짝짓기는 돈다 — 오타 세기용. 맞춘 값은 `tickGestureHabit` 에서만 바뀐다.
+        guard !previewMode else { return }
+        TypoDiagnostics.gestureNoted()
         habitTracker.note(GestureHabitSample(
             key: key, vowel: vowel, directions: directions,
             maxDisplacement: gestureAnalyzer.maxDisplacementFromStart,
@@ -1802,14 +1809,15 @@ class KeyboardViewModel: ObservableObject {
 
     /// 지우기 직전 — 지운 글과 다시 친 글을 맞대어 보려고 지우기 전 문맥을 잡아 둔다.
     private func noteHabitDeletion() {
-        guard KeyboardSettings.shared.gestureHabitEnabled else { return }
         habitTracker.noteDeletion(before: delegate?.textBeforeCursor())
     }
 
     /// 문맥이 바뀐 뒤 — 지우고 다시 친 글이 끝났으면 오타 하나로 센다.
     private func tickGestureHabit(before: String?) {
+        // 짝짓기는 늘 돌린다(오타 세기) — 버릇 맞추기가 꺼졌으면 나온 짝을 버린다.
+        let pair = habitTracker.tick(before: before, composerIdle: composer.state == .empty)
         guard KeyboardSettings.shared.gestureHabitEnabled else { return }
-        guard let pair = habitTracker.tick(before: before, composerIdle: composer.state == .empty),
+        guard let pair,
               let observation = GestureHabitLearner.classify(wrong: pair.wrong, correct: pair.correct) else { return }
         let count = (habitLearner.model.counters[observation.counterKey] ?? 0) + 1
         let event = habitLearner.record(observation)

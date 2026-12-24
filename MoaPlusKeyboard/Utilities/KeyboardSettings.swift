@@ -50,6 +50,8 @@ final class KeyboardSettings: ObservableObject {
         static let hapticDiagnostic = "hapticDiagnostic"
         static let spaceKeyDiagnostic = "spaceKeyDiagnostic"
         static let autoSpaceDiagnostic = "autoSpaceDiagnostic"
+        static let typoDiagnostic = "typoDiagnostic"
+        static let typoDiagnosticState = "typoDiagnosticState"
         static let autoCapitalizeDiagnostic = "autoCapitalizeDiagnostic"
         static let predictionDiagnostic = "predictionDiagnostic"
         static let bracketReturnDiagnostic = "bracketReturnDiagnostic"
@@ -868,6 +870,21 @@ final class KeyboardSettings: ObservableObject {
 
     var autoSpaceDiagnostic: String? {
         defaults.string(forKey: Keys.autoSpaceDiagnostic)
+    }
+
+    /// 오타 세기 — 지우고 다시 친 글을 갈래별로 센 숫자와 모음 짝만 (`TypoDiagnostics.line`, 새모아 2026-12-24).
+    /// `state` 는 이어 세기용 숫자 묶음(JSON) — 키보드를 새로 띄워도 이어 쌓는다. 글자 · 단어는 담지 않는다.
+    func recordTypoDiagnostic(_ text: String, state: Data?) {
+        defaults.set(text, forKey: Keys.typoDiagnostic)
+        if let state { defaults.set(state, forKey: Keys.typoDiagnosticState) }
+    }
+
+    var typoDiagnostic: String? {
+        defaults.string(forKey: Keys.typoDiagnostic)
+    }
+
+    var typoDiagnosticState: Data? {
+        defaults.data(forKey: Keys.typoDiagnosticState)
     }
 
     /// 저장된 지연 기록의 (실행 시작 시각, 아래쪽 놓침 수). 예전 판이 쓴 기록엔 없다 → nil(바꿔도 됨).

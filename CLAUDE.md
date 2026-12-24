@@ -987,6 +987,17 @@ v2.2.5 까지 ↗/↘ 를 꺼도 ㅣ/ㅡ 가 들어갔다 — `normalizedDirecti
   (`SpaceKeyDiagnostics` 와 같음, `EarlyTouchDiagnostics.flush` 가 같이 씀). 가드 `AutoSpaceDiagnosticsTests`
 - **추천 고르기가 붙인 공백도 같다** (개선 방안 9번, 사용자 결정 2026-11-13): `acceptPrediction` 이 `autoSpaceJustInserted` 를 세운다 — 이름과 달리 "바로 뒤 문장부호를 붙여도 되는 공백" 표시. 직접 친 스페이스 · 다른 입력 · 커서 이동(`moveCursor`)이 끈다 (`KeyboardViewModelPredictionTests.testAcceptPrediction_then*`).
 
+### 오타 세기 (새모아, 2026-12-24 사용자 「구현해」)
+- 고치기 전에 어떤 오타가 많은지 재는 진단. 개발자 리포트 「오타」 줄(`TypoDiagnostics`, Utilities). 키보드가 **지운 글 · 다시 친 글**을 맞대어
+  갈래별로 센다 — 맞대기는 버릇 맞추기의 `GestureHabitTracker` 그대로(`onEpisodeEnded` 로 끝난 맞대기를 받음, `tick` 이 돌려주는 짝 · 판정은 그대로).
+  **버릇 맞추기를 꺼도 센다** — 짝짓기(note · noteDeletion · tick)는 늘 돌고, 맞춘 값만 `gestureHabitEnabled` 일 때 바뀐다.
+- 갈래(같은 길이 앞부분, 같으면 안 셈): 모음만 다름(단모음 ㅏㅓㅗㅜㅡㅣ 끼리 · 복합 낌 · 낱자음 ↔ 글자 + 「ㅣ→ㅘ」 짝 상위 5) /
+  첫 자음만 다름(옆 키 = 한글 자판에서 가로 · 세로 · 대각선으로 붙음, 쌍자음 줄 포함 · 먼 키) / 받침만 다름(빠짐 = 지운 글에 받침 없음 · 더해짐 · 다름) /
+  그 밖(여러 글자 · 한 글자 여러 곳 · 한글 아님 · 다 못 침 = 다시 치다 앞 글이 바뀜 · 10자 넘게 지움). 100번당 = (모음 + 자음 + 받침) ÷ 자음 키 긋기 · 탭 × 100.
+- **지우지 않고 둔 오타는 못 센다.** 글자 · 단어는 저장하지 않는다 — 숫자와 모음 짝(낱자모)만. 친 글은 메모리에서만 맞댄다.
+- 익스텐션만 세고 2초 간격으로 쓴다(`AutoSpaceDiagnostics` 와 같음, `EarlyTouchDiagnostics.flush` 가 같이 씀). 일주일치를 모으려고 숫자 묶음(`typoDiagnosticState`)을
+  App Group 에 두고 키보드를 새로 띄우면 읽어 이어 센다(「2026. 12. 24.부터」). 가드 `TypoDiagnosticsTests` · `KeyboardViewModelTypoDiagnosticsTests`
+
 ### 커서 이동 / 약어 리셋 패턴
 ```swift
 func moveCursor(by offset: Int) {

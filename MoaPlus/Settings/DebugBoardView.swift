@@ -99,6 +99,7 @@ final class DebugBoardStore: ObservableObject {
         햅틱: \(s.hapticDiagnostic ?? "(기록 없음)")
         스페이스: \(s.spaceKeyDiagnostic ?? "(기록 없음)")
         저절로 띄기: \(s.autoSpaceOnPauseEnabled ? "ON" : "OFF") / \(s.autoSpaceDiagnostic ?? "(기록 없음 — 키보드에서 한글을 치면 생김)")
+        오타: \(s.typoDiagnostic ?? "(기록 없음 — 키보드에서 한글을 긋고 지우고 다시 치면 생김)")
         구역 보기: \(vowelZoneLine)
         자동 대문자: \(s.autoCapitalizeDiagnostic ?? "(아직 판정한 적 없음)")
         버릇 맞추기: \(s.gestureHabitEnabled ? "ON" : "OFF") / \(GestureHabitStore.loadShared()?.diagnosticLine ?? "(아직 기록 없음 — 전체 접근이 꺼져 있으면 앱에 안 옴)")
