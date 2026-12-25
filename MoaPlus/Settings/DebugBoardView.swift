@@ -78,7 +78,9 @@ final class DebugBoardStore: ObservableObject {
         case .none: stored = "없음"
         }
         let keyboard: String = s.vowelZoneDiagnostic ?? "(기록 없음 — 키보드에서 자음을 누르면 생김)"
-        return "앱 스위치 \(held) (앱이 읽은 저장소 값 \(stored)) / 키보드 \(keyboard)"
+        let vowelText = VowelZoneGeometry.storedText(for: s.vowelZoneShownVowels)
+        let vowels: String = vowelText.isEmpty ? "없음" : vowelText
+        return "앱 스위치 \(held) (앱이 읽은 저장소 값 \(stored)) · 보일 모음 \(vowels) / 키보드 \(keyboard)"
     }
 
     var developerReport: String {

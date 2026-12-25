@@ -352,13 +352,14 @@ struct KeyboardView: View {
                     .padding(KeyboardMetrics.keySpacing)
                     .padding(.bottom, bottomInset)
 
-                    // 누를 때 ㅣ · ㅜ · ㅓ 구역 (새모아 14번 — 기본 끔). 긋기 미리보기 밑에, 롱키 팝업이 뜨면 숨김.
+                    // 누를 때 모음 구역 (새모아 14번 — 기본 끔, 보일 모음은 설정). 긋기 미리보기 밑에, 롱키 팝업이 뜨면 숨김.
                     if let zone = gestureState.vowelZone, let start = gestureState.startPoint,
                        gestureState.activeKey != nil, popupState.text == nil,
                        viewModel.keyboardMode == .korean {
                         VowelZoneOverlayView(
                             center: start,
-                            zones: VowelZoneGeometry.zones(settings: settings.gestureSettings, info: zone),
+                            zones: VowelZoneGeometry.zones(settings: settings.gestureSettings, info: zone,
+                                                           shownVowels: settings.vowelZoneShownVowels),
                             radius: VowelZoneGeometry.radius(keyWidth: useSplit ? moakiCenterKeyWidth : centerKeyWidth,
                                                             scale: settings.vowelZoneRadiusScale))
                     }

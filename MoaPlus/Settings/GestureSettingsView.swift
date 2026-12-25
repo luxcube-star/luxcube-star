@@ -227,7 +227,7 @@ struct GestureSettingsView: View {
                 Text("긋는 동안 입력될 글자(예: ㅈ 키에서 ↑ → 조)와 긋기 방향을 크게 보여 줍니다. 오른손으로 칠 때는 \"오른손 (왼쪽 위)\"를 고르면 손에 가려지지 않습니다. \"자동\"은 누른 키의 반대편에 띄웁니다(두 손 입력 기준).")
             }
             Section {
-                Toggle("누를 때 ㅣ · ㅜ · ㅓ 구역 보기", isOn: $settings.showVowelZoneOnPress)
+                Toggle("누를 때 모음 구역 보기", isOn: $settings.showVowelZoneOnPress)
                 if settings.showVowelZoneOnPress {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
@@ -241,12 +241,51 @@ struct GestureSettingsView: View {
                                in: VowelZoneGeometry.radiusScaleRange,
                                step: VowelZoneGeometry.radiusScaleStep)
                     }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("보일 모음")
+                        HStack(spacing: 6) {
+                            ForEach(VowelZoneGeometry.selectableVowels, id: \.self) { vowel in
+                                vowelZoneChip(vowel)
+                            }
+                        }
+                        Text("방향별 모음 매핑에서 바꾼 대각선도 그 모음 구역으로 그립니다.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
                 }
             } footer: {
-                Text("자음 키를 누르는 동안 누른 자리를 가운데로 ㅣ · ㅜ · ㅓ 세 구역을 반투명 부채꼴로 보여 줍니다. 경계는 방향 설정 · 세로 줄 보정 · 새모아가 맞춘 각도를 그대로 따릅니다. 손을 떼면 사라집니다. 4방향 전용이면 ㅜ · ㅓ 만 보입니다. 구역 크기는 누른 자리에서 부채꼴 끝까지의 길이(키 몇 칸)입니다 — 손가락에 가리면 키우세요. 키보드 밖으로는 그려지지 않아 맨 윗줄은 위쪽이 잘립니다.")
+                Text("자음 키를 누르는 동안 누른 자리를 가운데로 고른 모음(처음엔 ㅣ · ㅜ · ㅓ)의 구역을 반투명 부채꼴로 보여 줍니다. 경계는 방향 설정 · 세로 줄 보정 · 새모아가 맞춘 각도를 그대로 따릅니다. 손을 떼면 사라집니다. 4방향 전용이면 ㅏ · ㅗ · ㅓ · ㅜ 만 보입니다. 구역 크기는 누른 자리에서 부채꼴 끝까지의 길이(키 몇 칸)입니다 — 손가락에 가리면 키우세요. 키보드 밖으로는 그려지지 않아 맨 윗줄은 위쪽이 잘립니다.")
             }
         }
         .navigationTitle("긋기 입력 설정")
+    }
+
+    /// 보일 모음 하나를 켜고 끄는 단추(켜면 색 칠함).
+    private func vowelZoneChip(_ vowel: String) -> some View {
+        let isOn = settings.vowelZoneShownVowels.contains(vowel)
+        return Button {
+            if isOn {
+                settings.vowelZoneShownVowels.remove(vowel)
+            } else {
+                settings.vowelZoneShownVowels.insert(vowel)
+            }
+        } label: {
+            Text(vowel)
+                .font(.system(size: 17, weight: .semibold))
+                .frame(maxWidth: .infinity, minHeight: 34)
+                .foregroundColor(isOn ? Color.black.opacity(0.8) : Color.secondary)
+                .background(
+                    RoundedRectangle(cornerRadius: 8)
+                        .fill(isOn ? (DirectionPieChart.vowelColors[vowel] ?? Color(.systemGray4)) : Color(.systemGray6))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8)
+                        .stroke(isOn ? Color.clear : Color(.systemGray3), lineWidth: 1)
+                )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("\(vowel) 구역"))
+        .accessibilityValue(Text(isOn ? "보임" : "안 보임"))
     }
 
     private var isFourWay: Bool {

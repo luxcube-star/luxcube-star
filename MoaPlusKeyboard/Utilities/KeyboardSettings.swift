@@ -35,6 +35,7 @@ final class KeyboardSettings: ObservableObject {
         static let showGesturePreview = "showGesturePreview"
         static let showVowelZoneOnPress = "showVowelZoneOnPress"
         static let vowelZoneRadiusScale = "vowelZoneRadiusScale"
+        static let vowelZoneShownVowels = "vowelZoneShownVowels"
         static let gesturePreviewPosition = "gesturePreviewPosition"
         static let showSecondaryHints = "showSecondaryHints"
         static let hintSize = "hintSize"
@@ -278,7 +279,7 @@ final class KeyboardSettings: ObservableObject {
         didSet { guard !isLoading else { return }; writePrimitive(showGesturePreview, forKey: Keys.showGesturePreview) }
     }
 
-    /// 자음 키를 누르는 동안 ㅣ · ㅜ · ㅓ 구역을 부채꼴로 보여 준다 (새모아 개선 방안 14번, 기본 끔).
+    /// 자음 키를 누르는 동안 모음 구역을 부채꼴로 보여 준다 (새모아 개선 방안 14번, 기본 끔 — 보일 모음은 `vowelZoneShownVowels`).
     @Published var showVowelZoneOnPress: Bool = false {
         didSet { guard !isLoading else { return }; writePrimitive(showVowelZoneOnPress, forKey: Keys.showVowelZoneOnPress) }
     }
@@ -286,6 +287,15 @@ final class KeyboardSettings: ObservableObject {
     /// 그 구역 부채꼴의 반지름 = 자음 키 한 칸 폭 × 이 값 (1~3칸, 0.5칸씩, 기본 2칸 — 사용자 결정 2026-11-27 1다).
     @Published var vowelZoneRadiusScale: Double = VowelZoneGeometry.defaultRadiusScale {
         didSet { guard !isLoading else { return }; writePrimitive(vowelZoneRadiusScale, forKey: Keys.vowelZoneRadiusScale) }
+    }
+
+    /// 그 구역에 보일 모음(ㅏ ㅓ ㅗ ㅜ ㅣ ㅡ 가운데, 처음 값 ㅣ · ㅜ · ㅓ — 사용자 결정 2026-12-25 11 · 21).
+    /// 저장은 모음 글자를 이어 붙인 String(`VowelZoneGeometry.storedText`), 모르는 글자는 읽을 때 버린다.
+    @Published var vowelZoneShownVowels: Set<String> = VowelZoneGeometry.defaultShownVowels {
+        didSet {
+            guard !isLoading else { return }
+            writePrimitive(VowelZoneGeometry.storedText(for: vowelZoneShownVowels), forKey: Keys.vowelZoneShownVowels)
+        }
     }
 
     /// 긋기 미리보기를 띄울 자리. 기본은 오른손 기준(키보드 왼쪽 위) — 원본의 "누른 키 반대편" 규칙은
@@ -731,6 +741,9 @@ final class KeyboardSettings: ObservableObject {
         assign(\.showGesturePreview, defaults.object(forKey: Keys.showGesturePreview) as? Bool ?? true)
         assign(\.showVowelZoneOnPress, defaults.object(forKey: Keys.showVowelZoneOnPress) as? Bool ?? false)
         assign(\.vowelZoneRadiusScale, defaults.object(forKey: Keys.vowelZoneRadiusScale) as? Double ?? VowelZoneGeometry.defaultRadiusScale)
+        assign(\.vowelZoneShownVowels,
+               defaults.string(forKey: Keys.vowelZoneShownVowels).map(VowelZoneGeometry.shownVowels(fromStored:))
+                   ?? VowelZoneGeometry.defaultShownVowels)
         assign(\.gesturePreviewPosition,
                (defaults.string(forKey: Keys.gesturePreviewPosition)).flatMap(GesturePreviewPosition.init(rawValue:)) ?? .topLeft)
         assign(\.showSecondaryHints, defaults.object(forKey: Keys.showSecondaryHints) as? Bool ?? true)
@@ -1019,6 +1032,7 @@ final class KeyboardSettings: ObservableObject {
         showGesturePreview = true
         showVowelZoneOnPress = false
         vowelZoneRadiusScale = VowelZoneGeometry.defaultRadiusScale
+        vowelZoneShownVowels = VowelZoneGeometry.defaultShownVowels
         gesturePreviewPosition = .topLeft
         showSecondaryHints = true
         hintSize = 1

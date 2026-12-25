@@ -227,10 +227,10 @@ enum SettingsCatalog {
             keywords: ["커서", "스페이스", "드래그", "이동", "연속"]
         ),
         SettingsEntry(
-            title: "누를 때 ㅣ · ㅜ · ㅓ 구역 보기",
+            title: "누를 때 모음 구역 보기",
             icon: "circle.lefthalf.filled",
             destination: .gesture,
-            keywords: ["구역", "부채꼴", "ㅣ", "ㅜ", "ㅓ", "각도", "경계", "헷갈", "오타", "보기", "구역 크기", "크기", "작아", "가려"]
+            keywords: ["구역", "부채꼴", "ㅣ", "ㅜ", "ㅓ", "ㅏ", "ㅗ", "ㅡ", "모음", "보일 모음", "각도", "경계", "헷갈", "오타", "보기", "구역 크기", "크기", "작아", "가려"]
         ),
         SettingsEntry(
             title: "제스처 미리보기 · 위치",

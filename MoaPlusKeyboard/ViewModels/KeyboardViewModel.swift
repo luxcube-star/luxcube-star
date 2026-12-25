@@ -17,7 +17,7 @@ class GestureState: ObservableObject {
     @Published var previewVowel: Jungseong?
     @Published var directions: [GestureDirection] = []
     @Published var startPoint: CGPoint?
-    /// 누른 자음 키의 ㅣ · ㅜ · ㅓ 구역 재료 (새모아 14번). 설정이 꺼져 있거나 자음 키가 아니면 nil.
+    /// 누른 자음 키의 모음 구역 재료 (새모아 14번). 설정이 꺼져 있거나 자음 키가 아니면 nil.
     @Published var vowelZone: VowelZoneInfo?
 }
 

@@ -1,8 +1,11 @@
 import SwiftUI
 
-// MARK: - 누를 때 ㅣ · ㅜ · ㅓ 구역 보기 (새모아 개선 방안 14번, 2026-11-27 사용자 「구현해」)
+// MARK: - 누를 때 모음 구역 보기 (새모아 개선 방안 14번, 2026-11-27 사용자 「구현해」)
 //
-// 자음 키를 누르는 동안 누른 자리를 가운데로 ㅣ · ㅜ · ㅓ 세 구역만 반투명 부채꼴로 그린다(반지름 = 키 폭 × 설정 배율).
+// 2026-12-25 사용자 결정 11 · 21: 보일 모음(ㅏ ㅓ ㅗ ㅜ ㅣ ㅡ)을 모음마다 켜고 끈다(처음 값 ㅣ · ㅜ · ㅓ).
+// 칸마다 그 칸이 실제로 내는 모음으로 그린다 — 방향별 모음 매핑에서 ↖ = ㅓ 로 바꾸면 ↖ 칸도 ㅓ 구역.
+//
+// 자음 키를 누르는 동안 누른 자리를 가운데로 고른 모음 구역(처음 값 ㅣ · ㅜ · ㅓ)을 반투명 부채꼴로 그린다(반지름 = 키 폭 × 설정 배율).
 // 셋이 헷갈려 오타가 난다는 사용자 제보에서 나왔다(2026-11-13 정함 — 기본 끔 · 원은 키 두 개 폭쯤 ·
 // 손 떼면 사라짐 · 모음 키 · 영문 · 숫자 키 제외 · 4방향 전용 모드는 ㅜ · ㅓ 만).
 // 구역은 분석기와 **같은 식**으로 만든다 — 방향 설정 · 전체 회전 · 세로 줄 보정 · 그 줄의 ㅣ 폭 보정 ·
@@ -25,16 +28,50 @@ enum VowelZoneGeometry {
         var vowel: String
     }
 
-    /// 보여 줄 모음. ㅣ 는 ↗ · ↖ 가운데 ㅣ 로 매핑된 대각선만.
-    static func zones(settings: GestureSettings, info: VowelZoneInfo) -> [Zone] {
+    /// 고를 수 있는 모음(단독 한 획으로 나오는 여섯) — 설정 화면 · 저장 글자 차례도 이것.
+    static let selectableVowels: [String] = ["ㅏ", "ㅓ", "ㅗ", "ㅜ", "ㅣ", "ㅡ"]
+    /// 처음 값 = ㅣ · ㅜ · ㅓ (개선 방안 14번 처음 모양 그대로, 사용자 결정 2026-12-25 11 · 21).
+    static let defaultShownVowels: Set<String> = ["ㅣ", "ㅜ", "ㅓ"]
+
+    /// 저장 글자("ㅓㅜㅣ") → 모음 집합. 모르는 글자는 버린다. 빈 글자 = 하나도 안 보임.
+    static func shownVowels(fromStored text: String) -> Set<String> {
+        Set(text.map(String.init).filter { selectableVowels.contains($0) })
+    }
+
+    /// 모음 집합 → 저장 글자(`selectableVowels` 차례, 모르는 것은 뺌).
+    static func storedText(for vowels: Set<String>) -> String {
+        selectableVowels.filter { vowels.contains($0) }.joined()
+    }
+
+    /// 대각선 칸이 단독 한 획으로 내는 모음 — `VowelResolver.resolve` 와 같은 규칙:
+    /// vowelX 는 `resolveDirectDiagonal` 이 그 모음을, normalize* 는 `normalizeFirstStroke` 가 카디널로 접어
+    /// 트라이의 단독 ↑ㅗ ↓ㅜ ←ㅓ →ㅏ 를, 비활성은 `matchExcludingDisabledDiagonal` 이 단독 획을 버려 없음.
+    static func vowel(for mapping: DiagonalMapping) -> String? {
+        switch mapping {
+        case .vowelI: return "ㅣ"
+        case .vowelEu: return "ㅡ"
+        case .vowelO, .normalizeUp: return "ㅗ"
+        case .vowelU, .normalizeDown: return "ㅜ"
+        case .vowelA, .normalizeRight: return "ㅏ"
+        case .vowelEo, .normalizeLeft: return "ㅓ"
+        case .disabled: return nil
+        }
+    }
+
+    /// 보여 줄 구역 — 칸마다 그 칸이 **실제로 내는 모음**(→ㅏ ↑ㅗ ←ㅓ ↓ㅜ, 대각선은 방향별 모음 매핑)을 매기고
+    /// `shownVowels` 에 든 것만 돌려준다. 같은 모음 칸이 이웃하면 하나로 합친다(↘ = ㅏ 면 → 와 ↘ 가 한 부채꼴).
+    /// 처음 값(ㅣ ㅜ ㅓ)과 기본 매핑이면 예전 그림(← ㅓ · ↓ ㅜ · ㅣ 로 매핑된 ↗ ↖)과 같다.
+    static func zones(settings: GestureSettings, info: VowelZoneInfo,
+                      shownVowels: Set<String> = defaultShownVowels) -> [Zone] {
+        guard !shownVowels.isEmpty else { return [] }
         let profile = settings.swipeProfile
         let rotation = settings.recognizerRotationOffset(forColumn: info.columnId) + info.habitRotation
         if profile.fourWayMode {
-            // 4방향 전용: 90° 네 칸(← = ㅓ, ↓ = ㅜ). ㅣ 는 대각선이 없어 안 그린다.
-            return [
-                Zone(start: 180 - 45 + rotation, end: 180 + 45 + rotation, vowel: "ㅓ"),
-                Zone(start: 270 - 45 + rotation, end: 270 + 45 + rotation, vowel: "ㅜ"),
-            ]
+            // 4방향 전용: 90° 네 칸(→ ㅏ · ↑ ㅗ · ← ㅓ · ↓ ㅜ). 대각선이 없어 ㅣ · ㅡ 는 안 그린다.
+            let cardinals: [(center: Double, vowel: String)] = [(0, "ㅏ"), (90, "ㅗ"), (180, "ㅓ"), (270, "ㅜ")]
+            return cardinals.filter { shownVowels.contains($0.vowel) }.map {
+                Zone(start: $0.center - 45 + rotation, end: $0.center + 45 + rotation, vowel: $0.vowel)
+            }
         }
         var sectors = profile.sectors
         if info.columnId > 0 {
@@ -43,17 +80,31 @@ enum VowelZoneGeometry {
                 euDelta: settings.horizontalEuWidthDelta(forColumn: info.columnId))
         }
         // DirectionSector 순서: → ↗ ↑ ↖ ← ↙ ↓ ↘
-        var wanted: [(index: Int, vowel: String)] = [(4, "ㅓ"), (6, "ㅜ")]
-        if profile.upRightMapping == .vowelI { wanted.append((1, "ㅣ")) }
-        if profile.upLeftMapping == .vowelI { wanted.append((3, "ㅣ")) }
-        return wanted.compactMap { item in
-            guard item.index < sectors.count else { return nil }
-            let s = sectors[item.index]
+        let vowels: [String?] = [
+            "ㅏ", vowel(for: profile.upRightMapping), "ㅗ", vowel(for: profile.upLeftMapping),
+            "ㅓ", vowel(for: profile.downLeftMapping), "ㅜ", vowel(for: profile.downRightMapping),
+        ]
+        var result: [Zone] = []
+        for (index, vowel) in vowels.enumerated() {
+            guard let vowel, index < sectors.count else { continue }
+            let s = sectors[index]
             let start = s.centerAngle - s.rightHalfWidth + rotation
             let end = s.centerAngle + s.leftHalfWidth + rotation
-            guard end - start > 0.5 else { return nil }   // 6방향 프리셋에서 끈 대각선(폭 0)
-            return Zone(start: start, end: end, vowel: item.vowel)
+            guard end - start > 0.5 else { continue }   // 6방향 프리셋에서 끈 대각선(폭 0)
+            // 켠 모음만 남기기 전에 합친다 — 같은 모음 칸이 이웃하면(겹치거나 0.5° 안) 한 부채꼴.
+            if let last = result.last, last.vowel == vowel, start <= last.end + 0.5 {
+                result[result.count - 1].end = max(last.end, end)
+            } else {
+                result.append(Zone(start: start, end: end, vowel: vowel))
+            }
         }
+        // 한 바퀴 이음: 마지막 칸(↘)과 첫 칸(→)이 같은 모음이고 이어지면 합친다.
+        if result.count >= 2, let first = result.first, let last = result.last,
+           first.vowel == last.vowel, first.start + 360 <= last.end + 0.5 {
+            result[result.count - 1].end = max(last.end, first.end + 360)
+            result.removeFirst()
+        }
+        return result.filter { shownVowels.contains($0.vowel) }
     }
 
     /// 반지름 배율(키 몇 칸) — 설정 슬라이더 범위 · 기본값. 처음엔 1칸 고정이었는데 손가락에 가려 작다는
@@ -130,9 +181,12 @@ struct VowelZoneOverlayView: View {
 
     /// 앱 긋기 테스트 원그림(`DirectionPieChart.vowelColors`)과 같은 색.
     private static let colors: [String: Color] = [
+        "ㅏ": Color(red: 0.70, green: 0.82, blue: 1.0),
         "ㅓ": Color(red: 1.0, green: 0.75, blue: 0.75),
+        "ㅗ": Color(red: 1.0, green: 0.85, blue: 0.65),
         "ㅜ": Color(red: 0.70, green: 0.92, blue: 0.78),
         "ㅣ": Color(red: 0.72, green: 0.92, blue: 0.98),
+        "ㅡ": Color(red: 0.85, green: 0.78, blue: 0.95),
     ]
 
     var body: some View {
