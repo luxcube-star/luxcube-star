@@ -624,6 +624,7 @@ KeyboardSettings (싱글톤, App Group UserDefaults, ObservableObject)
 ├── abbreviationTriggerPolicy: .safe/.free  (신규 트리거 등록 제한 — 메인 앱 검증 전용)
 ├── periodOnDoubleSpaceEnabled: Bool        (더블 스페이스 → 마침표)
 ├── wordSuggestionEnabled: Bool             (원모아 사전 단어 추천 바, 기본 OFF — 새모아 학습 추천과 한 번에 하나만)
+├── predictionDictionaryMixEnabled: Bool    (아이폰 사전 섞기 — 학습 추천의 빈 칸을 사전 완성어로, 기본 ON)
 ├── englishAutoCapitalizeEnabled: Bool      (영문 문장 첫 글자 대문자, 기본 OFF)
 ├── englishLongPressUppercaseEnabled: Bool  (영문 letter 롱프레스 = 대문자, 기본 ON)
 ├── layoutCustomization: LayoutCustomization (프리셋/슬롯/펑크 구성 + vowelKeyBehavior)
@@ -882,6 +883,18 @@ v2.2.5 까지 ↗/↘ 를 꺼도 ㅣ/ㅡ 가 들어갔다 — `normalizedDirecti
   낮음 < 0.05, `confidenceBucket` — 처음 재기용 Claude 값, 구절 제외)별 보여 줌 · 고름. 후보 · 순위는 그대로(`suggestions` = `scoredSuggestions` 의 글자).
   리포트는 「단어 추천」 줄 다음 「알아차림」 줄(`recognitionDiagnosticLine`, 같은 저장 값에 줄바꿈으로 붙임 — `KeyboardSettings` 는 안 고침), 앱은 입력 기록 보드
   「새모아가 알아차린 것」(`PredictionRecognitionSection`, 학습 파일을 읽기만). 가드 `PredictionRecognitionTests` · `KeyboardViewModelPredictionTests.testRecognition_*`
+- **아이폰 사전 섞기 (사용자 결정 2026-12-25 「구현해」 — 실사용 리포트: 칸에 끝까지 안 뜬 단어의 85% 가 처음 쓰는 단어)**: 설정 `predictionDictionaryMixEnabled`
+  (기본 ON, 앱 「단어 추천 바」 바로 아래 · 학습 추천이 꺼지면 비활성). 입력 중 단어가 한 글자(자모 하나 포함)라도 있고 배운 말(단어 · 구절)이 4칸을 다 못 채우면
+  남는 칸을 `UITextChecker.completions` 로 채운다 — 원모아 사전 추천과 같은 `textChecker` · 미리 데우기(`warmUpSuggestionLanguage`, `refreshWordSuggestions` 에서도
+  학습 추천 + 섞기 ON 이면 데움). 메인 스레드에서 부름. 조회는 뷰모델 `predictionDictionaryWords` — 스페이스 뒤(입력 중 단어 없음) · 기호 모드 ·
+  `hostAllowsAutoCapitalization()` false(이메일·URL·숫자·비밀번호)면 안 함, 영문 모드 en_US 그 밖 ko_KR. 합치기는 순수 함수
+  `PredictionEngine.mergingDictionaryCompletions`(배운 말 앞 · 겹침은 `normalized` 로 빼고 입력 중 단어 자신도 뺌 · 입력이 대문자로 시작하면 첫 글자 대문자 ·
+  사전 후보는 `PredictionCandidate.isDictionary`, 점수 0). 사전 단어를 고르면 보통 추천 고르기 그대로(쓴 횟수 +1 · 순위 +3, 두 번 써야 배운 말).
+  원모아 사전 추천과 한 번에 하나만 규칙 · 바 모양 · 칸 폭은 그대로. 측정: `PredictionRecognitionStats.dictionaryShown`(칸이 새로 나타날 때 사전 후보 하나마다 +1)
+  · `dictionaryAccepted`(고른 말이 그때 사전 후보) — `decodeIfPresent`, 판 번호 그대로. 확신 칸에는 넣지 않고, `noteShown` 에는 뜬 것으로 들어간다.
+  리포트 「알아차림」 줄 끝 「사전 보여 줌·고름 a·b」, 앱 「새모아가 알아차린 것」에 한 줄. 뷰모델 테스트는 사전 조회를 `predictionDictionaryLookup` 클로저로 바꿔 끼운다
+  (`KeyboardViewModelPredictionTests` 는 setUp 에서 빈 사전 — 기기 사전 결과에 기존 기대가 흔들리지 않게). 가드 `PredictionDictionaryMixTests`
+  (PredictionRecognitionTests.swift) · `KeyboardViewModelPredictionTests.testDictionaryMix_*`
 - 추천 선택은 조합 상태를 버리고(`commitCurrent` 아님 — 약어 엔진에 흘리지 않기 위해) 화면의 입력 중 단어를 지운 뒤 단어 + 스페이스.
 - 저장은 App Group 파일 우선, 실패하면 익스텐션 로컬. 로컬 파일을 읽지 못하면(기기 보호) 저장을 막아 덮어쓰기를 피한다.
 - **예전 판으로 되돌려도 학습 자료를 안 지운다** (사용자 결정 131, 2026-12-23): 판 번호가 이 판보다 높은 파일(공유 · 로컬 어디든)은 읽지 않고

@@ -39,6 +39,11 @@ struct PredictionRecognitionSection: View {
                         .font(.caption).foregroundColor(.secondary)
                 }
                 HStack {
+                    Text("아이폰 사전 단어 보여 줌 · 고름")
+                    Spacer()
+                    Text("\(r.dictionaryShown)번 · \(r.dictionaryAccepted)번").foregroundColor(.secondary)
+                }
+                HStack {
                     Text("끝낸 단어")
                     Spacer()
                     Text("\(r.finishedWords)개").foregroundColor(.secondary)

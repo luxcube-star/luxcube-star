@@ -90,6 +90,7 @@ final class KeyboardSettings: ObservableObject {
         static let gestureHabitEnabled = "gestureHabitEnabled"
         static let predictionEnabled = "predictionEnabled"
         static let predictionLearningEnabled = "predictionLearningEnabled"
+        static let predictionDictionaryMixEnabled = "predictionDictionaryMixEnabled"
         static let predictionResetToken = "predictionResetToken"
         static let abbreviationEnabled = "abbreviationEnabled"
         static let systemTextReplacementEnabled = "systemTextReplacementEnabled"
@@ -498,6 +499,12 @@ final class KeyboardSettings: ObservableObject {
             if predictionEnabled, wordSuggestionEnabled { wordSuggestionEnabled = false } }
     }
 
+    /// 아이폰 사전 섞기 (기본 ON, 사용자 결정 2026-12-25). 학습 추천에서 배운 말로 4칸을 다 못 채우면 남는 칸을
+    /// 아이폰 내장 사전 완성어로 채운다. 사전 단어는 고르면 보통 추천처럼 배운다(두 번 써야 배운 말로 앞자리).
+    @Published var predictionDictionaryMixEnabled: Bool = true {
+        didSet { guard !isLoading else { return }; writePrimitive(predictionDictionaryMixEnabled, forKey: Keys.predictionDictionaryMixEnabled) }
+    }
+
     /// 입력을 끝낸 단어를 기기 안에 학습 (기본 ON). 끄면 이미 학습한 단어로 추천만 한다.
     @Published var predictionLearningEnabled: Bool = true {
         didSet { guard !isLoading else { return }; writePrimitive(predictionLearningEnabled, forKey: Keys.predictionLearningEnabled) }
@@ -765,6 +772,7 @@ final class KeyboardSettings: ObservableObject {
         assign(\.gestureHabitEnabled, defaults.object(forKey: Keys.gestureHabitEnabled) as? Bool ?? true)
         assign(\.predictionEnabled, defaults.object(forKey: Keys.predictionEnabled) as? Bool ?? true)
         assign(\.predictionLearningEnabled, defaults.object(forKey: Keys.predictionLearningEnabled) as? Bool ?? true)
+        assign(\.predictionDictionaryMixEnabled, defaults.object(forKey: Keys.predictionDictionaryMixEnabled) as? Bool ?? true)
         assign(\.predictionResetToken, defaults.string(forKey: Keys.predictionResetToken) ?? "")
         assign(\.wordSuggestionEnabled, defaults.object(forKey: Keys.wordSuggestionEnabled) as? Bool ?? false)
         assign(\.englishAutoCapitalizeEnabled, defaults.object(forKey: Keys.englishAutoCapitalize) as? Bool ?? false)
@@ -1045,6 +1053,7 @@ final class KeyboardSettings: ObservableObject {
         gestureHabitEnabled = true
         predictionEnabled = true
         predictionLearningEnabled = true
+        predictionDictionaryMixEnabled = true
         wordSuggestionEnabled = false
         englishAutoCapitalizeEnabled = false
         englishLongPressUppercaseEnabled = true

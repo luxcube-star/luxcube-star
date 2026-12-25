@@ -12,6 +12,7 @@ final class KeyboardViewModelPredictionTests: XCTestCase {
     private var savedLearningEnabled: Bool!
     private var savedResetToken: String!
     private var savedAutoSpaceEnabled: Bool!
+    private var savedDictionaryMixEnabled: Bool!
 
     override func setUp() {
         super.setUp()
@@ -22,7 +23,9 @@ final class KeyboardViewModelPredictionTests: XCTestCase {
         savedLearningEnabled = settings.predictionLearningEnabled
         savedResetToken = settings.predictionResetToken
         savedAutoSpaceEnabled = settings.autoSpaceOnPauseEnabled
+        savedDictionaryMixEnabled = settings.predictionDictionaryMixEnabled
         settings.autoSpaceOnPauseEnabled = true
+        settings.predictionDictionaryMixEnabled = true
         // 약어 확장·마침표 단축키가 끼어들지 않게 끈다.
         settings.shortcutExpansionStore = ShortcutExpansionStore()
         settings.periodOnDoubleSpaceEnabled = false
@@ -34,6 +37,8 @@ final class KeyboardViewModelPredictionTests: XCTestCase {
         delegate = PredictionTextDelegate()
         viewModel = KeyboardViewModel(predictionEngine: engine)
         viewModel.delegate = delegate
+        // 아이폰 사전 섞기: 기존 기대 후보가 기기 사전(UITextChecker) 결과에 흔들리지 않게 빈 사전을 끼운다.
+        viewModel.predictionDictionaryLookup = { _, _ in [] }
     }
 
     override func tearDown() {
@@ -44,6 +49,7 @@ final class KeyboardViewModelPredictionTests: XCTestCase {
         settings.predictionLearningEnabled = savedLearningEnabled
         settings.predictionResetToken = savedResetToken
         settings.autoSpaceOnPauseEnabled = savedAutoSpaceEnabled
+        settings.predictionDictionaryMixEnabled = savedDictionaryMixEnabled
         KeyboardViewModel.autoSpaceDelay = 1.0
         viewModel?.cancelAutoSpace()
         viewModel = nil
@@ -481,12 +487,94 @@ final class KeyboardViewModelPredictionTests: XCTestCase {
         typeGa()
         XCTAssertTrue(viewModel.insertAutoSpaceIfAppropriate())
     }
+
+    // MARK: - 아이폰 사전 섞기 (사용자 결정 2026-12-25)
+
+    /// 사전 조회를 기록하며 정해 둔 완성어를 돌려준다.
+    private func stubDictionary(_ words: [String]) -> () -> [(token: String, language: String)] {
+        var calls: [(token: String, language: String)] = []
+        viewModel.predictionDictionaryLookup = { token, language in
+            calls.append((token, language))
+            return words
+        }
+        return { calls }
+    }
+
+    func testDictionaryMix_fillsRemainingSlotsAfterLearnedWords() {
+        engine.learn(word: "감정평가서", previous: nil)
+        engine.learn(word: "감정평가서", previous: nil)
+        let calls = stubDictionary(["감정평가서", "감자", "감기", "감"])
+        delegate.text = "감"
+        viewModel.refreshPredictions()
+        XCTAssertEqual(viewModel.predictionSuggestions, ["감정평가서", "감자", "감기"],
+                       "배운 말이 앞, 겹치는 말 · 입력 중 단어는 빼고 남는 칸을 사전으로")
+        XCTAssertEqual(calls().map { $0.token }, ["감"])
+        XCTAssertEqual(calls().map { $0.language }, ["ko_KR"])
+    }
+
+    func testDictionaryMix_emptyTypedWord_doesNotLookUp() {
+        let calls = stubDictionary(["감자"])
+        delegate.text = "감사 "
+        viewModel.refreshPredictions()
+        XCTAssertTrue(calls().isEmpty, "스페이스 뒤(다음 단어 추천)에는 사전을 쓰지 않는다")
+        XCTAssertEqual(viewModel.predictionSuggestions, [])
+    }
+
+    func testDictionaryMix_settingOff_noDictionary() {
+        KeyboardSettings.shared.predictionDictionaryMixEnabled = false
+        let calls = stubDictionary(["감자"])
+        delegate.text = "감"
+        viewModel.refreshPredictions()
+        XCTAssertTrue(calls().isEmpty)
+        XCTAssertEqual(viewModel.predictionSuggestions, [])
+    }
+
+    func testDictionaryMix_blockedFieldAndSymbolMode_noDictionary() {
+        let calls = stubDictionary(["감자"])
+        delegate.text = "감"
+        delegate.allowsAutoCapitalization = false
+        viewModel.refreshPredictions()
+        XCTAssertEqual(viewModel.predictionSuggestions, [], "이메일·URL·숫자·비밀번호 칸에서는 사전을 쓰지 않는다")
+        delegate.allowsAutoCapitalization = true
+        viewModel.keyboardMode = .symbolFromKorean
+        viewModel.refreshPredictions()
+        XCTAssertEqual(viewModel.predictionSuggestions, [], "기호 모드에서는 사전을 쓰지 않는다")
+        XCTAssertTrue(calls().isEmpty)
+    }
+
+    func testDictionaryMix_englishMode_usesEnUSAndCapitalizes() {
+        let calls = stubDictionary(["thanks", "the"])
+        viewModel.keyboardMode = .english
+        delegate.text = "Th"
+        viewModel.refreshPredictions()
+        XCTAssertEqual(viewModel.predictionSuggestions, ["Thanks", "The"])
+        XCTAssertEqual(calls().map { $0.language }, ["en_US"])
+    }
+
+    func testDictionaryMix_acceptedWordLearnsLikeAnyPrediction_andIsCounted() {
+        _ = stubDictionary(["감자"])
+        delegate.text = "감"
+        viewModel.refreshPredictions()
+        XCTAssertEqual(viewModel.predictionSuggestions, ["감자"])
+        XCTAssertEqual(engine.model.stats.recognition.dictionaryShown, 1)
+        viewModel.acceptPrediction("감자")
+        XCTAssertEqual(delegate.text, "감자 ")
+        viewModel.refreshPredictions()
+        viewModel.flushPredictionSave()
+        let r = engine.model.stats.recognition
+        XCTAssertEqual(r.dictionaryAccepted, 1)
+        XCTAssertEqual(r.atFirstCharacter, 1, "사전 후보도 칸에 뜬 것으로 친다")
+        XCTAssertEqual(r.shownByConfidence.reduce(0, +), 0, "사전 후보는 확신 칸에 넣지 않는다")
+        XCTAssertEqual(engine.model.words["감자"]?.count, 1, "고르면 보통 추천처럼 한 번 쓴 것 — 바로 배운 말로 올리지 않는다")
+        XCTAssertFalse(engine.suggestions(prefix: "감", previous: nil).contains("감자"), "두 번 써야 배운 말")
+    }
 }
 
 private final class PredictionTextDelegate: KeyboardViewModelDelegate {
     var text: String = ""
     var after: String?
     var allowsLearning = true
+    var allowsAutoCapitalization = true
 
     func insertText(_ string: String) { text.append(string) }
 
@@ -505,4 +593,5 @@ private final class PredictionTextDelegate: KeyboardViewModelDelegate {
     func textBeforeCursor() -> String? { text }
     func textAfterCursor() -> String? { after }
     func hostAllowsLearning() -> Bool { allowsLearning }
+    func hostAllowsAutoCapitalization() -> Bool { allowsAutoCapitalization }
 }

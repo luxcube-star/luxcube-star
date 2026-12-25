@@ -116,12 +116,17 @@ struct PredictionRecognitionStats: Codable, Equatable {
     var shownByConfidence = [0, 0, 0]
     /// 고른 단어 후보의 확신 높음 · 보통 · 낮음.
     var acceptedByConfidence = [0, 0, 0]
+    /// 아이폰 사전 섞기 (2026-12-25): 칸에 뜬 사전 단어 수(칸이 새로 나타날 때 사전 후보 하나마다 +1 — 확신별 보여 줌과 같은 셈).
+    var dictionaryShown = 0
+    /// 고른 단어가 그때 사전 후보였던 횟수.
+    var dictionaryAccepted = 0
 
     init() {}
 
     private enum CodingKeys: String, CodingKey {
         case since, finishedWords, beforeTyping, atFirstCharacter, atSecondCharacter, later
         case neverShown, neverShownKnown, acceptedSlots, shownByConfidence, acceptedByConfidence
+        case dictionaryShown, dictionaryAccepted
     }
 
     init(from decoder: Decoder) throws {
@@ -137,6 +142,8 @@ struct PredictionRecognitionStats: Codable, Equatable {
         acceptedSlots = Self.padded(try c.decodeIfPresent([Int].self, forKey: .acceptedSlots), to: 4)
         shownByConfidence = Self.padded(try c.decodeIfPresent([Int].self, forKey: .shownByConfidence), to: 3)
         acceptedByConfidence = Self.padded(try c.decodeIfPresent([Int].self, forKey: .acceptedByConfidence), to: 3)
+        dictionaryShown = try c.decodeIfPresent(Int.self, forKey: .dictionaryShown) ?? 0
+        dictionaryAccepted = try c.decodeIfPresent(Int.self, forKey: .dictionaryAccepted) ?? 0
     }
 
     /// 칸 수가 다른 파일도 읽는다 — 모자라면 0 으로 채우고 넘치면 자른다.
@@ -161,9 +168,11 @@ enum PredictionRecognitionOutcome: Equatable {
 }
 
 /// 추천 후보 하나 — 글자와 순위 점수. 구절의 점수는 단어 점수와 잣대가 달라 확신 셈에 넣지 않는다.
+/// `isDictionary` = 배운 말이 아니라 아이폰 사전 완성어로 채운 칸(점수 없음 — 확신 셈에 넣지 않는다).
 struct PredictionCandidate: Equatable {
     var text: String
     var score: Double
+    var isDictionary: Bool = false
     var isPhrase: Bool { text.contains(" ") }
 }
 
@@ -850,7 +859,9 @@ final class PredictionEngine {
         if let slot = lastShownCandidates.firstIndex(where: { Self.normalized($0.text) == target }) {
             if slot < model.stats.recognition.acceptedSlots.count { model.stats.recognition.acceptedSlots[slot] += 1 }
             let candidate = lastShownCandidates[slot]
-            if !candidate.isPhrase {
+            if candidate.isDictionary {
+                model.stats.recognition.dictionaryAccepted += 1
+            } else if !candidate.isPhrase {
                 model.stats.recognition.acceptedByConfidence[Self.confidenceBucket(candidate.score)] += 1
             }
         }
@@ -909,7 +920,11 @@ final class PredictionEngine {
         }
         guard countAsShown else { return }
         for candidate in candidates where !candidate.isPhrase {
-            model.stats.recognition.shownByConfidence[Self.confidenceBucket(candidate.score)] += 1
+            if candidate.isDictionary {
+                model.stats.recognition.dictionaryShown += 1
+            } else {
+                model.stats.recognition.shownByConfidence[Self.confidenceBucket(candidate.score)] += 1
+            }
         }
     }
 
@@ -967,6 +982,35 @@ final class PredictionEngine {
         return head + " / 한 자 안에 \(within) / 치기 전 \(r.beforeTyping) · 1글자째 \(r.atFirstCharacter)"
             + " · 2글자째 \(r.atSecondCharacter) · 3글자 넘어 \(r.later) · 안 뜸 \(r.neverShown)(그중 배운 단어 \(r.neverShownKnown))"
             + " / 고른 칸 1~4 = \(slots) / 확신별 보여 줌·고름 \(conf)"
+            + " / 사전 보여 줌·고름 \(r.dictionaryShown)·\(r.dictionaryAccepted)"
+    }
+
+    // MARK: - 아이폰 사전 섞기 (사용자 결정 2026-12-25)
+
+    /// 배운 말 후보가 `limit` 칸을 다 못 채우면 남는 칸을 아이폰 사전 완성어로 채운다.
+    ///
+    /// - 배운 말(단어 · 구절)이 늘 앞, 사전 단어는 뒤.
+    /// - 배운 후보와 겹치는 사전 단어(정규형 `normalized` 기준) · 입력 중 단어 자신 · 사전 목록 안의 중복은 뺀다.
+    /// - 입력 중 단어가 비면(스페이스 뒤 다음 단어 추천) 사전을 쓰지 않는다. `enabled` = 설정 「아이폰 사전 섞기」.
+    /// - 입력이 대문자로 시작하면 사전 단어도 첫 글자를 대문자로 맞춘다(`matchingCase`).
+    /// 사전 단어는 점수 0 · `isDictionary` true — 고르면 지금 추천 고르기와 똑같이 배운다(두 번 써야 배운 말).
+    static func mergingDictionaryCompletions(_ learned: [PredictionCandidate], dictionary: [String], typed: String,
+                                             enabled: Bool = true,
+                                             limit: Int = PredictionEngine.defaultLimit) -> [PredictionCandidate] {
+        var result = Array(learned.prefix(max(0, limit)))
+        guard enabled, !typed.isEmpty, result.count < limit else { return result }
+        var seen = Set(result.map { normalized($0.text) })
+        seen.insert(normalized(typed))
+        for raw in dictionary {
+            guard result.count < limit else { break }
+            let word = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            // 사전 완성어는 한 단어다. 띄어쓰기가 든 것은 구절로 오인되므로 뺀다.
+            guard !word.isEmpty, !word.contains(where: { $0.isWhitespace }) else { continue }
+            let text = matchingCase(of: word, to: typed)
+            guard seen.insert(normalized(text)).inserted else { continue }
+            result.append(PredictionCandidate(text: text, score: 0, isDictionary: true))
+        }
+        return result
     }
 
     // MARK: - Suggestions

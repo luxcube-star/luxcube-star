@@ -245,6 +245,12 @@ enum SettingsCatalog {
             keywords: ["추천", "예측", "자동완성", "완성", "학습", "단어", "후보", "다음단어", "제안", "학습한 단어", "학습 내용", "구절", "구절 넣기", "단어 목록", "단어 넣기"]
         ),
         SettingsEntry(
+            title: "아이폰 사전 섞기",
+            icon: "character.book.closed",
+            destination: .inputBehavior,
+            keywords: ["사전", "섞기", "아이폰 사전", "사전 섞기", "추천 빈칸", "빈칸", "빈 칸", "처음 쓰는 단어", "추천", "자동완성", "완성"]
+        ),
+        SettingsEntry(
             title: "사전 단어 추천 (원모아)",
             icon: "text.word.spacing",
             destination: .inputBehavior,

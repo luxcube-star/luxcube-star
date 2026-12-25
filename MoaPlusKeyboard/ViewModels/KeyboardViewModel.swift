@@ -183,6 +183,8 @@ class KeyboardViewModel: ObservableObject {
     @Published var wordSuggestions: [String] = []
     private lazy var textChecker = UITextChecker()
     private var warmedUpSuggestionLanguages: Set<String> = []
+    /// 아이폰 사전 섞기의 사전 조회 (토큰, 언어 → 완성어). nil 이면 `UITextChecker` — 테스트가 바꿔 끼운다.
+    var predictionDictionaryLookup: ((_ token: String, _ language: String) -> [String])?
     /// 지금 보이는 후보를 고른 단어. 고를 때 캐럿 앞 단어가 이것과 다르면 후보가 낡은 것이다.
     private var suggestionSourceToken = ""
     /// 추천으로 넣은 "단어 + 공백". 바로 뒤에 문장부호를 치면 그 공백을 거둔다(iOS 순정과 같음).
@@ -1226,14 +1228,17 @@ class KeyboardViewModel: ObservableObject {
         if let pending = pendingSuggestionSpace, delegate?.textBeforeCursor()?.hasSuffix(pending) != true {
             pendingSuggestionSpace = nil
         }
+        // 학습 추천의 아이폰 사전 섞기도 같은 사전을 쓴다 — 첫 호출 비용을 여기서(키보드 등장 · 한/영 전환) 미리 치른다.
+        if !previewMode, !keyboardMode.isSymbol, predictionDictionaryLookup == nil {
+            let settings = KeyboardSettings.shared
+            if settings.predictionEnabled, settings.predictionDictionaryMixEnabled {
+                warmUpSuggestionLanguage(suggestionLanguage)
+            }
+        }
         guard updateWordSuggestionBarVisibility(), !keyboardMode.isSymbol else { return setWordSuggestions([]) }
 
-        let language = keyboardMode == .english ? "en_US" : "ko_KR"
-        if warmedUpSuggestionLanguages.insert(language).inserted {
-            // 언어별 첫 호출 비용을 키보드가 뜰 때·언어를 바꿀 때 미리 치러 둔다 — 첫 글자에서 멈추지 않게.
-            _ = textChecker.completions(forPartialWordRange: NSRange(location: 0, length: 1),
-                                        in: language == "ko_KR" ? "가" : "a", language: language)
-        }
+        let language = suggestionLanguage
+        warmUpSuggestionLanguage(language)
         let token = currentSuggestionToken()
         suggestionSourceToken = token
         guard !token.isEmpty else { return setWordSuggestions([]) }
@@ -1244,6 +1249,16 @@ class KeyboardViewModel: ObservableObject {
             .filter { $0.caseInsensitiveCompare(token) != .orderedSame }
             .prefix(3)
         setWordSuggestions(Array(words))
+    }
+
+    /// 사전 조회 언어 — 영문 모드는 en_US, 그 밖은 ko_KR.
+    private var suggestionLanguage: String { keyboardMode == .english ? "en_US" : "ko_KR" }
+
+    /// 언어별 첫 호출 비용을 키보드가 뜰 때·언어를 바꿀 때 미리 치러 둔다 — 첫 글자에서 멈추지 않게.
+    private func warmUpSuggestionLanguage(_ language: String) {
+        guard warmedUpSuggestionLanguages.insert(language).inserted else { return }
+        _ = textChecker.completions(forPartialWordRange: NSRange(location: 0, length: 1),
+                                    in: language == "ko_KR" ? "가" : "a", language: language)
     }
 
     /// 추천 바 자리만 판정한다(가벼움 — 사전 조회 없음). 컨트롤러가 `viewWillAppear` 에서 높이를 계산하기
@@ -1963,14 +1978,32 @@ class KeyboardViewModel: ObservableObject {
         let context = predictionEngine.suggestionContext(in: before)
         // 앞 두 단어 (개선 방안 8번): previous 바로 앞 단어도 함께 넘긴다.
         let earlier = predictionEngine.precedingWords(in: Substring(before).dropLast(context.current.count), max: 2)
-        let candidates = predictionEngine.scoredSuggestions(
+        let learned = predictionEngine.scoredSuggestions(
             prefix: context.current, previous: context.previous,
             beforePrevious: earlier.count == 2 ? earlier[0] : nil)
+        // 아이폰 사전 섞기 (사용자 결정 2026-12-25): 배운 말로 못 채운 칸을 사전 완성어로 채운다.
+        let candidates = PredictionEngine.mergingDictionaryCompletions(
+            learned, dictionary: predictionDictionaryWords(for: context.current, learnedCount: learned.count),
+            typed: context.current, enabled: settings.predictionDictionaryMixEnabled)
         let texts = candidates.map(\.text)
         // 알아차림 재기 (개선 방안 17번): 이 단어를 치는 동안 몇 글자째에 무엇이 떴는지 엔진이 적어 둔다.
         predictionEngine.noteShown(candidates, typedLength: context.current.count,
                                    countAsShown: !texts.isEmpty && texts != predictionSuggestions)
         setPredictionSuggestions(texts)
+    }
+
+    /// 아이폰 사전 섞기에 쓸 완성어. 필요할 때만 조회한다 — 설정 꺼짐 · 입력 중 단어 없음(다음 단어 추천) ·
+    /// 배운 말로 칸이 다 참 · 기호 모드 · 이메일·URL·숫자·비밀번호 칸(원모아 사전 추천과 같은 기준)이면 빈 목록.
+    /// `UITextChecker` 는 메인 스레드 전용이라 여기(메인)에서 부른다.
+    private func predictionDictionaryWords(for token: String, learnedCount: Int) -> [String] {
+        guard KeyboardSettings.shared.predictionDictionaryMixEnabled, !token.isEmpty,
+              learnedCount < PredictionEngine.defaultLimit, !keyboardMode.isSymbol,
+              delegate?.hostAllowsAutoCapitalization() ?? true else { return [] }
+        let language = suggestionLanguage
+        if let lookup = predictionDictionaryLookup { return lookup(token, language) }
+        warmUpSuggestionLanguage(language)
+        let range = NSRange(location: 0, length: (token as NSString).length)
+        return textChecker.completions(forPartialWordRange: range, in: token, language: language) ?? []
     }
 
     /// 방금 끝난 단어를 바로 배우지 않고 보류한다. 앞에 보류한 단어가 있으면 그것을 먼저 배운다.

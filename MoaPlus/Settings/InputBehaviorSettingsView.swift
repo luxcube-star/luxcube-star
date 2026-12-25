@@ -12,6 +12,15 @@ struct InputBehaviorSettingsView: View {
         List {
             Section {
                 Toggle("단어 추천 바", isOn: $settings.predictionEnabled)
+                Toggle(isOn: $settings.predictionDictionaryMixEnabled) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("아이폰 사전 섞기")
+                        Text("배운 말로 추천 칸이 남으면 아이폰 사전 단어로 채웁니다. 사전 단어는 두 번 쓰면 배운 말이 되어 앞자리에 옵니다.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                }
+                .disabled(!settings.predictionEnabled)
                 Toggle("입력한 단어 학습", isOn: $settings.predictionLearningEnabled)
                 NavigationLink("학습 내용") { PredictionWordsView() }
                 Button(role: .destructive) {
