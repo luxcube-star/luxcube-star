@@ -32,18 +32,20 @@ struct KeyView: View {
     /// 시스템이 터치를 가져가 SwiftUI 제스처가 끝내 오지 않았을 때 뷰모델의 진행 중
     /// 제스처(활성 키·팝업)를 입력 확정 없이 걷는다. `EarlyTouch.swift` 참조.
     var onGestureCancel: (() -> Void)? = nil
+    var settingsRevision = KeyboardSettings.shared.revision
 
     @State private var isHighlighted = false
     @State private var pressLinger = false
+    /// 누를 때마다 는다 — 연타할 때 앞 탭이 예약한 '표시 끄기' 가 다음 탭의 표시를 끄지 않게 한다.
+    @State private var pressCount = 0
     @State private var showNumberPopup = false
     @State private var longPressTimer: Timer?
 
     var body: some View {
         ZStack {
             // Key background
-            RoundedRectangle(cornerRadius: KeyboardMetrics.keyCornerRadius)
-                .fill(themedBackgroundColor)
-                .shadow(color: .black.opacity(0.2), radius: showsPressed ? 0 : 1, y: showsPressed ? 0 : 1)
+            keySurface(themedBackgroundColor(pressed: false),
+                       pressed: showsPressed ? themedBackgroundColor(pressed: true) : nil, shadow: 1)
 
             // Key label
             keyLabel
@@ -78,12 +80,12 @@ struct KeyView: View {
         }
         .frame(width: keySize.width, height: keySize.height)
         .onChange(of: isPressed) { _, pressed in
-            if pressed {
-                pressLinger = true
-            } else {
-                DispatchQueue.main.asyncAfter(deadline: .now() + Self.pressLingerDuration) {
-                    pressLinger = false
-                }
+            guard pressed else { return }
+            pressLinger = true
+            pressCount += 1
+            let press = pressCount
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.minimumPressDisplay) {
+                if pressCount == press { pressLinger = false }
             }
         }
         .gesture(
@@ -177,7 +179,7 @@ struct KeyView: View {
         case .consonant(let consonant):
             VStack(spacing: 2) {
                 Text(String(consonant.compatibilityCharacter))
-                    .font(.system(size: fontSize, weight: .medium))
+                    .font(KeyboardSettings.shared.keyFont(size: fontSize, weight: .medium))
                     .foregroundColor(themedTextColor)
 
                 // Show preview vowel when dragging
@@ -193,7 +195,7 @@ struct KeyView: View {
             let displayText = (mode == .english && s.first?.isLetter == true && shiftState != .off)
                 ? s.uppercased() : s
             Text(displayText)
-                .font(.system(size: fontSize, weight: .medium))
+                .font(KeyboardSettings.shared.keyFont(size: fontSize, weight: .medium))
                 .foregroundColor(themedTextColor)
 
         case .backspace:
@@ -211,14 +213,14 @@ struct KeyView: View {
             case .bar:
                 if let vowel = previewVowel {
                     Text(String(vowel.compatibilityCharacter))
-                        .font(.system(size: fontSize, weight: .medium))
+                        .font(KeyboardSettings.shared.keyFont(size: fontSize, weight: .medium))
                         .foregroundColor(themedTextColor)
                 } else {
                     VStack(spacing: 1) {
                         Text("ㅕ").font(.system(size: 9)).foregroundColor(themedTextColor.opacity(0.5))
                         HStack(spacing: 2) {
                             Text("ㅓ").font(.system(size: 9)).foregroundColor(themedTextColor.opacity(0.5))
-                            Text("ㅣ").font(.system(size: fontSize, weight: .medium)).foregroundColor(themedTextColor)
+                            Text("ㅣ").font(KeyboardSettings.shared.keyFont(size: fontSize, weight: .medium)).foregroundColor(themedTextColor)
                             Text("ㅏ").font(.system(size: 9)).foregroundColor(themedTextColor.opacity(0.5))
                         }
                         Text("ㅑ").font(.system(size: 9)).foregroundColor(themedTextColor.opacity(0.5))
@@ -228,14 +230,14 @@ struct KeyView: View {
             case .dash:
                 if let vowel = previewVowel {
                     Text(String(vowel.compatibilityCharacter))
-                        .font(.system(size: fontSize, weight: .medium))
+                        .font(KeyboardSettings.shared.keyFont(size: fontSize, weight: .medium))
                         .foregroundColor(themedTextColor)
                 } else {
                     VStack(spacing: 1) {
                         Text("ㅗ").font(.system(size: 9)).foregroundColor(themedTextColor.opacity(0.5))
                         HStack(spacing: 2) {
                             Text("ㅛ").font(.system(size: 9)).foregroundColor(themedTextColor.opacity(0.5))
-                            Text("ㅡ").font(.system(size: fontSize, weight: .medium)).foregroundColor(themedTextColor)
+                            Text("ㅡ").font(KeyboardSettings.shared.keyFont(size: fontSize, weight: .medium)).foregroundColor(themedTextColor)
                             Text("ㅠ").font(.system(size: 9)).foregroundColor(themedTextColor.opacity(0.5))
                         }
                         Text("ㅜ").font(.system(size: 9)).foregroundColor(themedTextColor.opacity(0.5))
@@ -244,7 +246,7 @@ struct KeyView: View {
                 }
             case .dot:
                 Text(type.displayLabel)
-                    .font(.system(size: fontSize))
+                    .font(KeyboardSettings.shared.keyFont(size: fontSize))
                     .foregroundColor(themedTextColor)
             }
 
@@ -262,7 +264,7 @@ struct KeyView: View {
                     .foregroundColor(shiftState != .off ? Color.accentColor : themedTextColor)
             } else {
                 Text(type.rawValue)
-                    .font(.system(size: fontSize * 0.7))
+                    .font(KeyboardSettings.shared.keyFont(size: fontSize * 0.7))
                     .foregroundColor(themedTextColor)
             }
 
@@ -273,7 +275,7 @@ struct KeyView: View {
 
         case .quickPunctuation(let punct):
             Text(punct)
-                .font(.system(size: fontSize))
+                .font(KeyboardSettings.shared.keyFont(size: fontSize))
                 .foregroundColor(themedTextColor)
 
         case .slotBVowelKey:
@@ -321,14 +323,15 @@ struct KeyView: View {
     }
 
     /// 눌림 표시 여부. 짧은 탭은 누름→뗌이 한두 프레임 안에 끝나 표시가 그려지기도 전에
-    /// 사라지므로 `pressLinger` 로 뗀 뒤 잠깐 더 남긴다 (앱스토어 리뷰 2026-09-28
+    /// 사라지므로 `pressLinger` 로 최소 시간을 채운다 (앱스토어 리뷰 2026-09-28
     /// "자음만 클릭했을 때도 누른 표시가 났으면").
     private var showsPressed: Bool { isPressed || isHighlighted || pressLinger }
 
-    /// 눌림 표시를 뗀 뒤 남기는 시간. 연타 속도(~100ms 간격)를 넘지 않게 짧게 둔다.
-    static let pressLingerDuration: TimeInterval = 0.08
+    /// 눌림 표시의 최소 시간. **누른 때부터** 잰다 — 뗀 때부터 재면 같은 키를 연타할 때 다음 누름까지
+    /// 표시가 이어져 탭마다 깜빡이지 않는다. 연타 간격(~100ms)을 넘지 않게 짧게 둔다.
+    static let minimumPressDisplay: TimeInterval = 0.08
 
-    private var themedBackgroundColor: Color {
+    private func themedBackgroundColor(pressed showsPressed: Bool) -> Color {
         // 미리 계산된 색 캐시를 읽는다 — ThemeSettings 를 통째로 복사하면 키마다
         // 구조체 복사(String? 필드 때문에 ARC 발생) + Color 재생성이 일어난다.
         //
@@ -429,6 +432,67 @@ struct KeyView: View {
 
     private func hideNumberPopup() {
         showNumberPopup = false
+    }
+}
+
+/// 키 하나를 칠 때마다 그리드가 두 번 이상 다시 계산된다. 보이는 값이 같은 키는 건너뛴다 — 안 그러면 누른 키 하나
+/// 때문에 28개 키를 모두 다시 만든다. 클로저는 비교하지 않는다: 자리(row·column)와 `content` 로만 갈리고 같은 뷰모델을 부른다.
+/// **키 모양에 쓰는 값을 더하면 여기에도 넣을 것** (설정은 `settingsRevision` 이 한꺼번에 맡는다).
+extension KeyView: Equatable {
+    static func == (a: Self, b: Self) -> Bool {
+        a.content == b.content && a.keySize == b.keySize && a.isPressed == b.isPressed
+            && a.previewVowel == b.previewVowel && a.longPressNumber == b.longPressNumber
+            && a.secondaryAction == b.secondaryAction && a.showSecondaryHints == b.showSecondaryHints
+            && a.hintSize == b.hintSize && a.isGestureActive == b.isGestureActive
+            && a.row == b.row && a.column == b.column && a.shiftState == b.shiftState && a.mode == b.mode
+            && a.settingsRevision == b.settingsRevision
+    }
+}
+
+/// 키 바탕. 모든 키가 이 함수로 그린다 — 리퀴드 글래스를 한 곳에서 켜고 끈다.
+/// `View` 가 아니라 함수인 이유: 설정만 바뀌고 색이 같으면 SwiftUI 가 하위 `View` 갱신을 건너뛴다.
+/// 누르는 동안의 색은 `pressed` 로 따로 넘긴다 — 유리는 다시 그리는 값이 커서 눌러도 그대로 두고 위에 덮는다.
+@ViewBuilder
+func keySurface(_ color: Color, pressed: Color? = nil, shadow: CGFloat = 0) -> some View {
+    let shape = RoundedRectangle(cornerRadius: KeyboardMetrics.keyCornerRadius)
+    let shadow = pressed == nil ? shadow : 0
+    if #available(iOS 26.0, *), KeyboardSettings.shared.usesGlassKeys {
+        GlassKeySurface(color: color).equatable()
+            .overlay { if let pressed { shape.fill(PressedKeyStyle(color: color, pressed: pressed, onGlass: true)) } }
+    } else {
+        shape.fill(PressedKeyStyle(color: color, pressed: pressed))
+            .shadow(color: .black.opacity(shadow > 0 ? 0.2 : 0), radius: shadow, y: shadow)
+    }
+}
+
+/// 누른 키 색. 어두운 키는 넘겨받은 색(반대쪽 키 색 · 투명도)과 차이가 거의 없어 티가 안 난다 — 대신 밝힌다.
+struct PressedKeyStyle: ShapeStyle {
+    let color: Color
+    let pressed: Color?
+    /// 밝은 화면의 유리는 어두운 색도 회색으로 밝혀 그린다 — 거기서 또 밝히면 안 누른 키와 같아진다.
+    var onGlass = false
+
+    func resolve(in environment: EnvironmentValues) -> Color {
+        guard let pressed else { return color }
+        if onGlass, environment.colorScheme == .light { return pressed }
+        let c = color.resolve(in: environment)
+        let luminance = 0.2126 * c.linearRed + 0.7152 * c.linearGreen + 0.0722 * c.linearBlue
+        return luminance < 0.15 ? Color(c).mix(with: .white, by: 0.25) : pressed
+    }
+}
+
+/// 유리 키 한 장. 색이 같으면 다시 만들지 않는다 — 다른 키를 칠 때마다 유리 35장이 새로 만들어지면
+/// iPhone 16 Pro 에서도 초당 100ms 넘게 끊긴다(실측).
+@available(iOS 26.0, *)
+private struct GlassKeySurface: View, Equatable {
+    let color: Color
+
+    nonisolated static func == (a: Self, b: Self) -> Bool { a.color == b.color }
+
+    var body: some View {
+        // 색을 옅게 입혀 테마와 글자 대비를 남긴다.
+        Color.clear.glassEffect(.regular.tint(color.opacity(0.75)),
+                                in: RoundedRectangle(cornerRadius: KeyboardMetrics.keyCornerRadius))
     }
 }
 

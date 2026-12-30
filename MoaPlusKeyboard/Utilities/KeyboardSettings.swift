@@ -153,14 +153,44 @@ final class KeyboardSettings: ObservableObject {
     /// 그리드 렌더 1회에 구조체 복사 약 56회 + Color 할당 약 56회가 나갔다.
     /// 테마가 바뀔 때만 다시 계산한다.
     ///
-    /// CLAUDE.md 가 "매번 직접 읽음"을 제약으로 명시한 것은 `HapticManager` 다
+    /// .claude/rules/feedback.md 가 "매번 직접 읽음"을 제약으로 명시한 것은 `HapticManager` 다
     /// (키 입력당 1회라 비용이 무시 가능하고, 설정 즉시 반영이 목적) — 렌더 경로에는
     /// 해당하지 않으므로 `HapticManager` 는 건드리지 않았다.
     private(set) var resolvedKeyBackground: Color = ThemeSettings.default.resolvedKeyBackground
     private(set) var resolvedKeyText: Color = ThemeSettings.default.resolvedKeyText
     private(set) var resolvedFunctionKeyBackground: Color = ThemeSettings.default.resolvedFunctionKeyBackground
 
+    /// 키 글자 · 키 모양도 같은 이유로 미리 풀어 둔다.
+    private var keyFontScale: CGFloat = 1
+    private var keyFontWeight: Font.Weight?
+    private(set) var usesGlassKeys = false
+
+    /// 리퀴드 글래스 키를 쓸 수 있는 기기인지. 아니면 설정도 숨기고, 켜 둔 값이 있어도 일반 키로 그린다.
+    static let supportsGlassKeys: Bool = {
+        guard #available(iOS 26.0, *) else { return false }
+        var info = utsname()
+        uname(&info)
+        let machine = withUnsafeBytes(of: &info.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        return !isTooSlowForGlass(machine: machine)
+    }()
+
+    /// 아이폰 12(A14, `iPhone13,x`) 이하. 유리는 iPhone 16 Pro 에서도 프레임마다 GPU 를 ~7ms 쓴다(끄면 ~2ms).
+    /// shortcut: 경계는 실측이 아니라 추정이고 아이패드는 막지 않는다, 느리다는 제보가 오면 올릴 것
+    static func isTooSlowForGlass(machine: String) -> Bool {
+        guard machine.hasPrefix("iPhone"), let major = Int(machine.dropFirst(6).prefix { $0 != "," }) else { return false }
+        return major < 14
+    }
+
+    /// 키에 적히는 **글자**의 폰트. `size` · `weight` 는 그 자리의 원래 값 — 기본 설정이면 그대로 나온다.
+    /// 아이콘 · 롱프레스 힌트(크기 설정이 따로 있음) · 드래그 미리보기에는 쓰지 않는다.
+    func keyFont(size: CGFloat, weight: Font.Weight = .regular) -> Font {
+        .system(size: size * keyFontScale, weight: keyFontWeight ?? weight)
+    }
+
     private func rebuildResolvedColors() {
+        keyFontScale = CGFloat(themeSettings.clampedKeyFontScale)
+        keyFontWeight = themeSettings.keyFontWeight.fontWeight
+        usesGlassKeys = Self.supportsGlassKeys && themeSettings.liquidGlassKeysEnabled
         resolvedKeyBackground = themeSettings.resolvedKeyBackground
         resolvedKeyText = themeSettings.resolvedKeyText
         resolvedFunctionKeyBackground = themeSettings.resolvedFunctionKeyBackground
@@ -619,6 +649,10 @@ final class KeyboardSettings: ObservableObject {
     private var lastSelfPostAt: TimeInterval = 0
     private var observerToken: UnsafeMutableRawPointer?
 
+    /// 설정이 하나라도 바뀌면 늘어난다. 키 뷰는 설정을 `shared` 에서 바로 읽으므로, 다시 그릴지 판단할 때 이 값을 본다.
+    private(set) var revision = 0
+    private var revisionCancellable: AnyCancellable?
+
     // MARK: - Initialization
 
     private init() {
@@ -636,6 +670,7 @@ final class KeyboardSettings: ObservableObject {
         }
         loadAll(reason: .initial)
         registerCrossProcessObserver()
+        revisionCancellable = objectWillChange.sink { [unowned self] in revision &+= 1 }
     }
 
     deinit {

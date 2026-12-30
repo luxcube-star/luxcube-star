@@ -217,7 +217,9 @@ struct FunctionRowView: View {
         FunctionKeyView(
             content: AnyView(
                 Text(symbolToggleLabel)
-                    .font(.system(size: 16, weight: .medium))
+                    .font(KeyboardSettings.shared.keyFont(size: 16, weight: .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
             ),
             width: width,
             height: height,
@@ -231,7 +233,9 @@ struct FunctionRowView: View {
         FunctionKeyView(
             content: AnyView(
                 Text(letterToggleLabel)
-                    .font(.system(size: 16, weight: .medium))
+                    .font(KeyboardSettings.shared.keyFont(size: 16, weight: .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
             ),
             width: width,
             height: height,
@@ -246,7 +250,7 @@ struct FunctionRowView: View {
         FunctionKeyView(
             content: AnyView(
                 Text(symbolPageToggleLabel)
-                    .font(.system(size: 15, weight: .medium))
+                    .font(KeyboardSettings.shared.keyFont(size: 15, weight: .medium))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
             ),
@@ -582,8 +586,11 @@ struct FunctionKeyPressFill: View {
     }
 
     var body: some View {
-        RoundedRectangle(cornerRadius: KeyboardMetrics.keyCornerRadius)
-            .fill(Self.fillColor(pressed: isPressed || pressLinger))
+        // 바탕은 원모아 `keySurface` 로 — 리퀴드 글래스를 켜면 기능행도 유리 (원모아 v2.4.0 합침).
+        // 누른 색은 새모아 규칙 그대로 반대쪽 키 색(일반 키 색) + 0.08초 남김.
+        let settings = KeyboardSettings.shared
+        keySurface(settings.resolvedFunctionKeyBackground,
+                   pressed: (isPressed || pressLinger) ? settings.resolvedKeyBackground : nil)
             .onChange(of: isPressed) { _, pressed in
                 if pressed {
                     pressLinger = true
@@ -645,7 +652,7 @@ struct PunctuationSwipeKey: View {
         if text.isEmpty {
             Text(" ").font(.system(size: 16, weight: .medium)).foregroundColor(.clear)
         } else {
-            Text(text).font(.system(size: mainFontSize(for: text), weight: .medium)).foregroundColor(fg)
+            Text(text).font(KeyboardSettings.shared.keyFont(size: mainFontSize(for: text), weight: .medium)).foregroundColor(fg)
         }
     }
 
@@ -725,7 +732,7 @@ struct SlotBVowelKey: View {
         // 삼성 순정 모아키의 통합 모음 키 라벨(ㅣ·ㅡ / 모음)과 동일한 표기.
         // 방향별 파생 힌트(ㅗㅓㅏㅜ)보다 "천지인 모음 키"라는 정체가 먼저 읽힌다.
         VStack(spacing: 1) {
-            Text("ㅣㆍㅡ").font(.system(size: 14, weight: .medium)).foregroundColor(fg)
+            Text("ㅣㆍㅡ").font(KeyboardSettings.shared.keyFont(size: 14, weight: .medium)).foregroundColor(fg)
             Text("모음").font(.system(size: 9)).foregroundColor(fg.opacity(0.6))
         }
         .frame(width: width, height: height)
@@ -876,7 +883,7 @@ struct SpaceKeyView: View {
 
     var body: some View {
         Text("space")
-            .font(.system(size: 16))
+            .font(KeyboardSettings.shared.keyFont(size: 16))
             // 좁은 배치(가운데 하한 + 지구본·내림 키)에서 "spac/e" 로 접히지 않게 — 맞으면 그대로.
             .lineLimit(1)
             .minimumScaleFactor(0.6)

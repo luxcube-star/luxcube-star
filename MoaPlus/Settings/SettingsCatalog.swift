@@ -16,10 +16,12 @@ enum SettingsDestination: String, Hashable, CaseIterable {
     /// 탐색 경로 표시용. 검색 결과에서 "어디에 있는 설정인지"를 알려준다.
     var breadcrumb: String {
         switch self {
-        case .layout, .size, .gesture, .gestureTest, .longPress, .backspace, .inputBehavior:
+        case .layout, .size, .gesture, .gestureTest, .longPress, .backspace, .inputBehavior, .abbreviation:
             return "설정 › 키보드"
-        case .appearance, .feedback, .abbreviation, .debugBoard:
-            return "설정"
+        case .appearance, .feedback:
+            return "설정 › 모양 · 소리"
+        case .debugBoard:
+            return "설정 › 기록 · 제보"
         }
     }
 
@@ -218,7 +220,9 @@ enum SettingsCatalog {
             title: "입력 기록 보드",
             icon: "note.text",
             destination: .debugBoard,
-            keywords: ["기록", "보드", "메모", "디버그", "실측", "오타기록", "테스트입력", "버릇", "버릇 맞추기", "스스로 맞추기", "맞춘 것", "되돌리기", "처음 맞추기", "버릇 재기", "캘리브레이션", "키마다 맞춘 값", "키마다 그림"]
+            keywords: ["기록", "보드", "메모", "디버그", "실측", "오타기록", "테스트입력",
+                       "제보", "신고", "버그", "리포트", "문의", "개발자", "메일", "보내기", "파일",
+                       "버릇", "버릇 맞추기", "스스로 맞추기", "맞춘 것", "되돌리기", "처음 맞추기", "버릇 재기", "캘리브레이션", "키마다 맞춘 값", "키마다 그림"]
         ),
         SettingsEntry(
             title: "스페이스 드래그 커서 이동",
@@ -276,10 +280,22 @@ enum SettingsCatalog {
             keywords: ["대문자", "영문", "영어", "첫글자", "시프트", "shift", "caps", "자동대문자", "길게", "꾹"]
         ),
         SettingsEntry(
-            title: "테마 · 색상 · 배경 이미지",
+            title: "테마 · 색상 · 배경 사진",
             icon: "paintbrush",
             destination: .appearance,
-            keywords: ["테마", "색", "색상", "배경", "이미지", "사진", "다크", "밝기", "투명"]
+            keywords: ["테마", "색", "색상", "배경", "이미지", "사진", "다크", "밝기", "투명", "투명도", "진하기"]
+        ),
+        SettingsEntry(
+            title: "키 글자 크기 · 굵기",
+            icon: "textformat.size",
+            destination: .appearance,
+            keywords: ["글자", "글씨", "폰트", "크기", "크게", "작게", "굵기", "굵게", "얇게", "두껍게"]
+        ),
+        SettingsEntry(
+            title: "키보드 배경 진하기 (투명)",
+            icon: "square.dashed",
+            destination: .appearance,
+            keywords: ["투명", "반투명", "투명도", "배경", "비치"]
         ),
         SettingsEntry(
             title: "배경 사진 크기 · 맞춤",
@@ -311,7 +327,18 @@ enum SettingsCatalog {
             // 앱스토어 리뷰 "텍스트 대치를 연동하거나 불러올 수 있으면" (2026-10).
             keywords: ["텍스트 대치", "텍스트대치", "대치", "단축키", "iOS", "아이폰 설정", "불러오기", "연동"]
         ),
-    ]
+    ] + glassEntries
+
+    /// 리퀴드 글래스는 쓸 수 있는 기기에서만 설정이 보인다 — 아니면 검색에도 나오지 않는다.
+    private static var glassEntries: [SettingsEntry] {
+        guard KeyboardSettings.supportsGlassKeys else { return [] }
+        return [SettingsEntry(
+            title: "리퀴드 글래스 키",
+            icon: "drop",
+            destination: .appearance,
+            keywords: ["리퀴드", "글래스", "글라스", "유리", "liquid", "glass", "키 모양"]
+        )]
+    }
 
     /// 증상 라우터. 리뷰에서 실제로 관찰된 불만을 그대로 항목화했다.
     static let symptoms: [SettingsSymptom] = [
