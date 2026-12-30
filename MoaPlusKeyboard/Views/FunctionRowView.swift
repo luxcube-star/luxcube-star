@@ -574,11 +574,12 @@ struct FunctionRowView: View {
 // MARK: - Function key press fill
 
 /// 기능행 키(스페이스 · 엔터 · 한/영 · 123 · 긋기 펑크 · 모음 키) 바탕. 눌림 표시는 자음 키(`KeyView`)와 같다
-/// — 반대쪽 키 색(기능키 색 → 일반 키 색)으로 바꾸고, 뗀 뒤 `KeyView.pressLingerDuration` 만큼 남긴다.
+/// — 반대쪽 키 색(기능키 색 → 일반 키 색)으로 바꾸고, 누른 때부터 `KeyView.minimumPressDisplay`(0.08초)는 보인다.
 /// 예전엔 투명도 70%만 낮춰 뒤 바탕(`systemGray6`)과 거의 같아 티가 안 났다(사용자 제보 2026-11-22, 아이패드 스페이스바).
 struct FunctionKeyPressFill: View {
     let isPressed: Bool
     @State private var pressLinger = false
+    @State private var pressCount = 0
 
     /// 눌림 여부 → 바탕 색. `FunctionKeyPressFillTests` 가 고정한다.
     static func fillColor(pressed: Bool, settings: KeyboardSettings = .shared) -> Color {
@@ -587,17 +588,19 @@ struct FunctionKeyPressFill: View {
 
     var body: some View {
         // 바탕은 원모아 `keySurface` 로 — 리퀴드 글래스를 켜면 기능행도 유리 (원모아 v2.4.0 합침).
-        // 누른 색은 새모아 규칙 그대로 반대쪽 키 색(일반 키 색) + 0.08초 남김.
+        // 누른 색은 새모아 규칙 그대로 반대쪽 키 색(일반 키 색).
         let settings = KeyboardSettings.shared
         keySurface(settings.resolvedFunctionKeyBackground,
                    pressed: (isPressed || pressLinger) ? settings.resolvedKeyBackground : nil)
             .onChange(of: isPressed) { _, pressed in
-                if pressed {
-                    pressLinger = true
-                } else {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + KeyView.pressLingerDuration) {
-                        pressLinger = false
-                    }
+                // 원모아 v2.4.0 자음 키와 같은 규칙 — 최소 표시 시간을 **누른 때부터** 재고, 늦게 온 해제는
+                // 누름 번호로 거른다(뗀 때부터 재면 연타 중 눌림이 이어져 깜빡이지 않음).
+                guard pressed else { return }
+                pressLinger = true
+                pressCount += 1
+                let press = pressCount
+                DispatchQueue.main.asyncAfter(deadline: .now() + KeyView.minimumPressDisplay) {
+                    if pressCount == press { pressLinger = false }
                 }
             }
     }
