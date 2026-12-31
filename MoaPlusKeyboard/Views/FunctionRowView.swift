@@ -9,6 +9,8 @@ struct FunctionRowView: View {
     let onPunctuation: (String) -> Void
     let onReturnPressed: () -> Void
     var onCursorMoveDelta: ((Int) -> Void)? = nil
+    /// 스페이스 위아래 끌기 — (줄 수, 이번 끌기의 첫 이동인가) → 커서가 움직였나.
+    var onCursorMoveLines: ((Int, Bool) -> Bool)? = nil
     /// Active symbol-keypad page. Drives the page-toggle key label (#+= / 123).
     var symbolPage: Int = 0
     /// Fired by the symbol-mode page-toggle key (slot B position). nil outside
@@ -117,7 +119,8 @@ struct FunctionRowView: View {
                 width: spaceWidth,
                 height: height,
                 onTap: onSpacePressed,
-                onCursorMove: onCursorMoveDelta ?? { _ in }
+                onCursorMove: onCursorMoveDelta ?? { _ in },
+                onCursorMoveLines: onCursorMoveLines ?? { _, _ in false }
             )
 
             FunctionKeyView(
@@ -277,7 +280,8 @@ struct FunctionRowView: View {
                 width: longSpaceWidth,
                 height: height,
                 onTap: onSpacePressed,
-                onCursorMove: onCursorMoveDelta ?? { _ in }
+                onCursorMove: onCursorMoveDelta ?? { _ in },
+                onCursorMoveLines: onCursorMoveLines ?? { _, _ in false }
             )
 
             FunctionKeyView(
@@ -317,7 +321,8 @@ struct FunctionRowView: View {
                 width: spaceWidth,
                 height: height,
                 onTap: onSpacePressed,
-                onCursorMove: onCursorMoveDelta ?? { _ in }
+                onCursorMove: onCursorMoveDelta ?? { _ in },
+                onCursorMoveLines: onCursorMoveLines ?? { _, _ in false }
             )
 
             // Slot B — punctuation (B2) or vowel key (B1) per layout customization.
@@ -397,7 +402,8 @@ struct FunctionRowView: View {
                 width: bimanualSpaceWidth,
                 height: height,
                 onTap: onSpacePressed,
-                onCursorMove: onCursorMoveDelta ?? { _ in }
+                onCursorMove: onCursorMoveDelta ?? { _ in },
+                onCursorMoveLines: onCursorMoveLines ?? { _, _ in false }
             )
 
             // Slot B — symbol-page toggle in symbol mode, else punctuation/vowel per customization.
@@ -831,6 +837,73 @@ final class SpaceCursorRepeater {
     deinit { stop() }
 }
 
+/// 스페이스바 위아래 끌기 → 줄 이동 (새모아 2027-01-01). 끌기의 축은 처음 문턱을 넘은 쪽으로 정하고 뗄 때까지
+/// 바꾸지 않는다 — 좌우로 옮기다 손가락이 조금 처져도 줄이 튀지 않게.
+/// 줄 이동은 커서 앞뒤 글을 읽어 계산하는데, 방금 옮긴 것이 그 글에 늦게 반영되므로 `minInterval` 간격을 두고
+/// 그 사이 밀린 줄은 한 번에 옮긴다. 뷰 갱신 없음(`@State` 로 든 참조형).
+final class SpaceVerticalCursorDrag {
+    enum Axis { case horizontal, vertical }
+
+    static let horizontalThreshold: CGFloat = 8
+    static let pointsPerLine: CGFloat = 20
+    /// 이만큼 넘게 위아래로 끌었으면 옮길 줄이 없었어도 일부러 끈 것 — 공백을 넣지 않는다.
+    static let deliberateDistance: CGFloat = 40
+    static let minInterval: TimeInterval = 0.08
+
+    /// (줄 수, 이번 끌기의 첫 이동인가)
+    var onMove: ((Int, Bool) -> Void)?
+    var now: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+
+    private var targetLines = 0
+    private var reportedLines = 0
+    private var lastMoveAt: TimeInterval?
+    private var pending: Timer?
+
+    static func axis(for translation: CGSize) -> Axis? {
+        let dx = abs(translation.width), dy = abs(translation.height)
+        if dy >= pointsPerLine && dy > dx { return .vertical }
+        if dx >= horizontalThreshold && dx >= dy { return .horizontal }
+        return nil
+    }
+
+    func update(translationY: CGFloat) {
+        targetLines = Int(translationY / Self.pointsPerLine)
+        moveIfDue()
+    }
+
+    func reset() {
+        pending?.invalidate()
+        pending = nil
+        targetLines = 0
+        reportedLines = 0
+        lastMoveAt = nil
+    }
+
+    private func moveIfDue() {
+        let delta = targetLines - reportedLines
+        guard delta != 0 else { return }
+        if let last = lastMoveAt {
+            let wait = Self.minInterval - (now() - last)
+            if wait > 0 {
+                guard pending == nil else { return }
+                let timer = Timer(timeInterval: wait, repeats: false) { [weak self] _ in
+                    self?.pending = nil
+                    self?.moveIfDue()
+                }
+                RunLoop.main.add(timer, forMode: .common)
+                pending = timer
+                return
+            }
+        }
+        let isFirst = lastMoveAt == nil
+        lastMoveAt = now()
+        reportedLines = targetLines
+        onMove?(delta, isFirst)
+    }
+
+    deinit { pending?.invalidate() }
+}
+
 struct SpaceKeyView: View {
     /// 누르는 순간의 햅틱 (이슈 #23). 생성 지점이 많아 환경 값으로 주입한다.
     @Environment(\.keyPressFeedback) private var keyPressFeedback
@@ -838,11 +911,14 @@ struct SpaceKeyView: View {
     let height: CGFloat
     let onTap: () -> Void
     let onCursorMove: (Int) -> Void
+    var onCursorMoveLines: (Int, Bool) -> Bool = { _, _ in false }
 
     @State private var isPressed = false
     @State private var didDrag = false
     @State private var lastReportedOffset: CGFloat = 0
     @State private var repeater = SpaceCursorRepeater()
+    @State private var dragAxis: SpaceVerticalCursorDrag.Axis?
+    @State private var verticalDrag = SpaceVerticalCursorDrag()
     /// 누름 하나의 흐름 + 개발자 리포트 「스페이스」 줄 (새모아 2026-11-30, 아이패드 미니 펜슬).
     @State private var trace = SpaceKeyTrace()
     /// Which edge zone is currently driving auto-repeat (0 = none, -1 left,
@@ -850,7 +926,6 @@ struct SpaceKeyView: View {
     /// space bar has flipped into continuous-scroll mode.
     @State private var activeRepeatDirection: Int = 0
 
-    private static let dragThreshold: CGFloat = 8
     private static let pixelsPerStep: CGFloat = 12
     /// Fraction of the space-bar width at each end that acts as the auto-repeat
     /// zone. Proportional (not absolute pt) so it scales to small phones —
@@ -902,7 +977,7 @@ struct SpaceKeyView: View {
                     // the active zone (finger inside) brightens to confirm
                     // continuous-scroll is engaged. Only shows once a drag starts,
                     // so a plain space tap never flashes.
-                    if didDrag {
+                    if didDrag && dragAxis == .horizontal {
                         HStack(spacing: 0) {
                             edgeZone(side: -1)
                             Spacer(minLength: 0)
@@ -919,21 +994,28 @@ struct SpaceKeyView: View {
                         trace.swiftUIChanged(wasPressed: isPressed)
                         if !isPressed { isPressed = true; keyPressFeedback() }
                         // When the cursor-by-drag toggle is off, never enter
-                        // drag mode — small finger movements (≥ dragThreshold)
+                        // drag mode — small finger movements (past the threshold)
                         // would otherwise suppress the onTap fallback in
                         // `onEnded`, dropping the space input on the floor.
                         guard KeyboardSettings.shared.cursorMoveBySpaceDragEnabled else { return }
                         let dx = value.translation.width
-                        if !didDrag && abs(dx) >= Self.dragThreshold {
+                        if !didDrag, let axis = SpaceVerticalCursorDrag.axis(for: value.translation) {
                             didDrag = true
+                            dragAxis = axis
                             lastReportedOffset = 0
                             let pressTrace = trace
                             repeater.onStep = { step in
                                 pressTrace.didMoveCursor = true
                                 onCursorMove(step)
                             }
+                            verticalDrag.reset()
+                            verticalDrag.onMove = { lines, isFirst in
+                                if onCursorMoveLines(lines, isFirst) { pressTrace.didMoveCursor = true }
+                            }
                         }
-                        if didDrag {
+                        if dragAxis == .vertical {
+                            verticalDrag.update(translationY: value.translation.height)
+                        } else if didDrag {
                             // Auto-repeat zone is defined by finger POSITION within
                             // the bar (outer 15% each end), not absolute drag
                             // distance — so it scales to any bar width. location.x
@@ -972,12 +1054,19 @@ struct SpaceKeyView: View {
                         isPressed = false
                         repeater.stop()
                         activeRepeatDirection = 0
+                        verticalDrag.reset()
+                        // 위아래로 일부러 끌었는데 옮길 줄이 없었던 것 — 공백을 넣지 않는다.
+                        if dragAxis == .vertical,
+                           abs(value.translation.height) >= SpaceVerticalCursorDrag.deliberateDistance {
+                            trace.didMoveCursor = true
+                        }
                         // 끌었어도 커서가 한 칸도 안 움직였으면 공백 — 8~12pt 미끄러짐(펜슬 탭 등)이
                         // 공백도 커서 이동도 없이 사라지던 것 (새모아 2026-11-30).
                         if trace.swiftUIEnded(didDrag: didDrag, translationX: value.translation.width) {
                             onTap()
                         }
                         didDrag = false
+                        dragAxis = nil
                         lastReportedOffset = 0
                     }
             )
@@ -991,6 +1080,8 @@ struct SpaceKeyView: View {
                     repeater.stop()
                     activeRepeatDirection = 0
                     didDrag = false
+                    dragAxis = nil
+                    verticalDrag.reset()
                     lastReportedOffset = 0
                 },
                 onPressTouch: { type, _ in trace.earlyPressed(touchType: type) },

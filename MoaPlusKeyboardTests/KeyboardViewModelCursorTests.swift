@@ -57,6 +57,65 @@ final class KeyboardViewModelCursorTests: XCTestCase {
         XCTAssertEqual(delegate.cursorMoves, [-1])
     }
 
+    // MARK: - 줄 이동 (스페이스바 위아래 끌기)
+
+    func testLineMove_upAndDown_keepColumn() {
+        // "가나다라\n마바|사아\n자차카"
+        let up = KeyboardViewModel.lineMove(before: "가나다라\n마바", after: "사아\n자차카", lines: -1, column: nil)
+        XCTAssertEqual(up?.offset, -5)   // 가나|다라
+        let down = KeyboardViewModel.lineMove(before: "가나다라\n마바", after: "사아\n자차카", lines: 1, column: nil)
+        XCTAssertEqual(down?.offset, 5)  // 자차|카
+    }
+
+    func testLineMove_shortLine_clampsButRemembersColumn() {
+        let first = KeyboardViewModel.lineMove(before: "가나다라\n마\n바사아", after: "", lines: -1, column: nil)
+        XCTAssertEqual(first?.offset, -4)   // 마|
+        XCTAssertEqual(first?.column, 3)
+        let second = KeyboardViewModel.lineMove(before: "가나다라\n마", after: "\n바사아", lines: -1, column: first?.column)
+        XCTAssertEqual(second?.offset, -3)  // 가나다|라
+    }
+
+    func testLineMove_emptyLines_manyLines_andNoLine() {
+        XCTAssertEqual(KeyboardViewModel.lineMove(before: "가나\n\n", after: "", lines: -1, column: nil)?.offset, -1)
+        XCTAssertEqual(KeyboardViewModel.lineMove(before: "가나\n다라\n마", after: "", lines: -9, column: nil)?.offset, -6,
+                       "줄이 모자라면 있는 데까지")
+        XCTAssertEqual(KeyboardViewModel.lineMove(before: "", after: "가\n나\n다", lines: 2, column: nil)?.offset, 4)
+        XCTAssertNil(KeyboardViewModel.lineMove(before: "가나다", after: "라\n마", lines: -1, column: nil))
+        XCTAssertNil(KeyboardViewModel.lineMove(before: "가\n나", after: "", lines: 1, column: nil))
+    }
+
+    func testMoveCursorLines_movesDelegateAndCommits() {
+        viewModel.inputConsonant(.ㅂ)
+        delegate.before = "가나\nㅂ"
+        XCTAssertTrue(viewModel.moveCursor(lines: -1, startsNewDrag: true))
+        XCTAssertEqual(delegate.cursorMoves, [-3])
+        XCTAssertEqual(viewModel.composingText, "")
+        delegate.before = "가"
+        XCTAssertFalse(viewModel.moveCursor(lines: -1, startsNewDrag: true))
+        XCTAssertEqual(delegate.cursorMoves, [-3])
+    }
+
+    func testVerticalDrag_axisAndThrottle() {
+        typealias Drag = SpaceVerticalCursorDrag
+        XCTAssertNil(Drag.axis(for: CGSize(width: 3, height: 15)))
+        XCTAssertEqual(Drag.axis(for: CGSize(width: 9, height: 4)), .horizontal)
+        XCTAssertEqual(Drag.axis(for: CGSize(width: 9, height: -21)), .vertical)
+        let drag = Drag()
+        var time: TimeInterval = 10
+        var moves: [Int] = []
+        var firsts: [Bool] = []
+        drag.now = { time }
+        drag.onMove = { moves.append($0); firsts.append($1) }
+        drag.update(translationY: -21)
+        drag.update(translationY: -45)   // 0.08초 안 — 미룬다
+        XCTAssertEqual(moves, [-1])
+        time += 0.1
+        drag.update(translationY: -61)
+        XCTAssertEqual(moves, [-1, -2])
+        XCTAssertEqual(firsts, [true, false])
+        drag.reset()
+    }
+
     // MARK: - External cursor move (user tapped elsewhere in the text field)
 
     /// When the user moves the caret by tapping directly in the host text
@@ -132,5 +191,7 @@ private final class MockKeyboardDelegate: KeyboardViewModelDelegate {
     }
     func switchToNextKeyboard() { switchKeyboardCount += 1 }
     func triggerHapticFeedback() { hapticCount += 1 }
+    var before: String?
     func moveCursor(by offset: Int) { cursorMoves.append(offset) }
+    func textBeforeCursor() -> String? { before }
 }

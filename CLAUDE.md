@@ -446,7 +446,11 @@ Row 3: ⇧ z x c v b n m ⌫        (9키, shift+letter+backspace)
   끝나면 공백을 넣는다(`SpaceKeyTrace.swiftUIEnded` — 예전엔 8~12pt 에서 공백도 커서 이동도 없었다). 개발자 리포트 「스페이스」 줄(`SpaceKeyDiagnostics`, EarlyTouch.swift)은
   손가락 · 펜슬 · 기타를 **따로**(`UITouch.type` 을 조기 터치가 `onPressTouch` 로 넘김) 공백 · 미끄러짐 살림 · 커서 이동 · 사라짐(뗀 뒤 0.3초에도 SwiftUI 가 안 와
   공백 없이 정리 — 그중 늦게 들어감) · 누름 시작 못 받음 · 뗌→SwiftUI 뗌 처리 시간을 센다. 사라짐에 공백을 넣는 고침은 이 숫자를 본 뒤 정한다(늦게 오면 두 번 들어갈 수 있음)
-- Space 드래그 auto-repeat: 손가락이 바 폭의 **양끝 15%**(`edgeZoneFraction`, `value.location.x` 기준 — 절대 pt 아님, 작은 폰 대응) 구역에 들어가면 `SpaceCursorRepeater`(Timer, `[weak self]`+`RunLoop.common`) 가 그 방향으로 연속 이동. 가속 램프는 `KeyboardSettings.cursorRepeatSpeed`(0/1/2)→`cursorRepeatInterval`. 커서 상하(↑↓) 이동은 iOS 익스텐션 API 부재로 미지원(`adjustTextPosition(byCharacterOffset:)` = 가로 전용)
+- Space 드래그 auto-repeat: 손가락이 바 폭의 **양끝 15%**(`edgeZoneFraction`, `value.location.x` 기준 — 절대 pt 아님, 작은 폰 대응) 구역에 들어가면 `SpaceCursorRepeater`(Timer, `[weak self]`+`RunLoop.common`) 가 그 방향으로 연속 이동. 가속 램프는 `KeyboardSettings.cursorRepeatSpeed`(0/1/2)→`cursorRepeatInterval`. 위아래는 다음 줄
+- **스페이스 위아래 끌기 = 줄 이동 (새모아 2027-01-01 사용자 요청)**: iOS 익스텐션에는 줄 이동 API 가 없다(`adjustTextPosition(byCharacterOffset:)` = 글자 수만). `KeyboardViewModel.lineMove` 가
+  커서 앞뒤 글의 **줄바꿈**으로 글자 수를 셈한다 — 화면 폭으로 접힌 줄은 알 수 없어 한 줄. 축은 `SpaceVerticalCursorDrag.axis` 가 처음 문턱(좌우 8pt · 위아래 20pt)을 넘은 쪽으로 정하고 뗄 때까지 고정,
+  20pt 에 한 줄. 옮긴 뒤 앞뒤 글이 늦게 바뀔 수 있어 0.08초 간격(밀린 줄은 한 번에). 짧은 줄을 지나도 칸을 기억. 옮길 줄이 없으면 40pt 넘게 끈 것만 공백을 안 넣음(그 아래는 미끄러짐).
+  앱마다 주는 앞뒤 글 길이가 달라 리포트 「스페이스」 줄 끝에 「위아래 줄 이동 a · 옮길 줄 없음 b」 를 센다. ⚠️ 실기기 미확인 (`KeyboardViewModelCursorTests`)
 - 심볼 모드 전용 행: `[한글/ABC] [한/영] [#+= / 123] [space] [⏎]` — 페이지 토글이 **스페이스 왼쪽**(구 슬롯 B 위치), 긋기 펑크 대신 렌더
 
 ### 두 엄지 롤오버 (v2.2.5 build 29 / 이슈 #31·#32)
