@@ -77,6 +77,7 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Engine/AbbreviationEngine.swift,
+				Engine/CursorLineMap.swift,
 				Engine/GestureAnalyzer.swift,
 				Engine/GestureCalibration.swift,
 				Engine/GestureHabit.swift,
@@ -126,6 +127,7 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Engine/AbbreviationEngine.swift,
+				Engine/CursorLineMap.swift,
 				Engine/GestureAnalyzer.swift,
 				Engine/GestureCalibration.swift,
 				Engine/GestureHabit.swift,

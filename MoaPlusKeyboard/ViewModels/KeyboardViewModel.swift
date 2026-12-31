@@ -1,5 +1,6 @@
 import SwiftUI
 import Combine
+import CoreText
 
 // MARK: - Shift State
 
@@ -1198,44 +1199,36 @@ class KeyboardViewModel: ObservableObject {
         scheduleAutoCapitalizationRefresh()
     }
 
-    /// 위아래 줄 이동에서 지키려는 칸(줄 맨 앞부터 몇 글자). 짧은 줄을 지나도 원래 칸으로 돌아온다.
-    private var verticalCursorColumn: Int?
+    /// 위아래 줄 이동에서 지키려는 가로 자리(pt). 짧은 줄을 지나도 원래 자리로 돌아온다.
+    private var verticalCursorX: CGFloat?
+    /// 자동일 때 화면 폭에서 빼는 입력란 양옆 여백 — 짐작값. 앱마다 달라 설정에서 한 줄 글자 수로 바꿀 수 있다.
+    private static let assumedFieldMargin: CGFloat = 40
 
     /// 커서를 줄 단위로 옮긴다 (스페이스바 위아래 끌기, 새모아 2027-01-01). 음수 = 위. 움직였으면 `true`.
-    /// iOS 는 키보드에 "위 줄 · 아래 줄" 이동을 주지 않고 글자 수 이동만 준다. 그래서 커서 앞뒤 글의 **줄바꿈**을
-    /// 찾아 글자 수로 바꾼다 — 화면 폭 때문에 저절로 접힌 줄은 키보드가 알 수 없어 한 줄로 친다.
+    /// 줄바꿈은 정확하고, 화면 폭으로 저절로 접힌 줄은 입력란 폭을 짐작한 어림이다 (`CursorLineMap`).
     @discardableResult
     func moveCursor(lines: Int, startsNewDrag: Bool) -> Bool {
-        if startsNewDrag { verticalCursorColumn = nil }
+        if startsNewDrag { verticalCursorX = nil }
         guard lines != 0 else { return false }
-        guard let move = Self.lineMove(before: delegate?.textBeforeCursor() ?? "",
-                                       after: delegate?.textAfterCursor() ?? "",
-                                       lines: lines, column: verticalCursorColumn) else {
+        let font = CursorLineMap.font(size: UIFont.preferredFont(forTextStyle: .body).pointSize)
+        guard let move = CursorLineMap.move(before: delegate?.textBeforeCursor() ?? "",
+                                            after: delegate?.textAfterCursor() ?? "",
+                                            lines: lines, goalX: verticalCursorX,
+                                            lineWidth: assumedLineWidth(font: font), font: font) else {
             SpaceKeyDiagnostics.recordLineMove(moved: false)
             return false
         }
-        verticalCursorColumn = move.column
+        verticalCursorX = move.x
         SpaceKeyDiagnostics.recordLineMove(moved: true)
         moveCursor(by: move.offset)
         return true
     }
 
-    /// 줄 이동을 글자 수로 바꾼다. 줄이 모자라면 있는 데까지, 옮길 줄이 없으면 nil.
-    static func lineMove(before: String, after: String, lines: Int, column: Int?) -> (offset: Int, column: Int)? {
-        let above = before.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map(\.count)
-        let below = after.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map(\.count)
-        let goal = column ?? (above.last ?? 0)
-        if lines < 0 {
-            let n = min(-lines, above.count - 1)
-            guard n > 0 else { return nil }
-            let target = above.count - 1 - n
-            // 목표 줄 맨 앞까지 = 그 사이 줄들의 글자 + 줄바꿈 n 개.
-            let toLineStart = above[target...].reduce(0, +) + n
-            return (min(goal, above[target]) - toLineStart, goal)
-        }
-        let n = min(lines, below.count - 1)
-        guard n > 0 else { return nil }
-        return (below[..<n].reduce(0, +) + n + min(goal, below[n]), goal)
+    private func assumedLineWidth(font: CTFont) -> CGFloat? {
+        let characters = KeyboardSettings.shared.cursorLineCharacters
+        if characters > 0 { return CursorLineMap.width(forHangulCount: characters, font: font) }
+        let width = (delegate?.hostScreenWidth() ?? 0) - Self.assumedFieldMargin
+        return width > 0 ? width : nil
     }
 
     /// The user moved the caret by tapping directly in the host text field
@@ -2734,11 +2727,15 @@ protocol KeyboardViewModelDelegate: AnyObject {
     /// 호스트 입력란에 선택 영역이 있는가. 단어 추천은 이때 동작하지 않는다 — 첫 `deleteBackward` 가 선택을
     /// 지워 버려 글자 수 계산이 어긋난다. 프로토콜 본문에 둬야 컨트롤러 구현이 동적으로 불린다.
     func hostHasSelection() -> Bool
+
+    /// 접힌 줄을 어림할 화면 폭. 0 = 모름(줄바꿈으로만 줄을 나눔).
+    func hostScreenWidth() -> CGFloat
 }
 
 extension KeyboardViewModelDelegate {
     func hostAllowsLearning() -> Bool { true }
     func hostHasSelection() -> Bool { false }
+    func hostScreenWidth() -> CGFloat { 0 }
     func hideKeyboard() {}
     func triggerLayerSwitchFeedback() {}
     func triggerLongPressFeedback() {}

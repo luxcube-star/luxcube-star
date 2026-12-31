@@ -86,6 +86,7 @@ final class KeyboardSettings: ObservableObject {
         static let wordDeleteDelay = "wordDeleteDelay"
         static let cursorMoveBySpaceDragEnabled = "cursorMoveBySpaceDragEnabled"
         static let cursorRepeatSpeed = "cursorRepeatSpeed"
+        static let cursorLineCharacters = "cursorLineCharacters"
         static let periodOnDoubleSpace = "periodOnDoubleSpace"
         static let autoSpaceOnPause = "autoSpaceOnPause"
         static let gestureHabitEnabled = "gestureHabitEnabled"
@@ -515,6 +516,12 @@ final class KeyboardSettings: ObservableObject {
         didSet { guard !isLoading else { return }; writePrimitive(cursorRepeatSpeed, forKey: Keys.cursorRepeatSpeed) }
     }
 
+    /// 스페이스 위아래 끌기에서 접힌 줄을 어림할 한 줄 글자 수(한글 기준). 0 = 자동(화면 폭으로 짐작).
+    @Published var cursorLineCharacters: Int = 0 {
+        didSet { guard !isLoading else { return }; writePrimitive(cursorLineCharacters, forKey: Keys.cursorLineCharacters) }
+    }
+    static let cursorLineCharactersRange = 8...80
+
     /// Double-space inserts a period (iOS-style ". " shortcut, default ON)
     @Published var periodOnDoubleSpaceEnabled: Bool = true {
         didSet { guard !isLoading else { return }; writePrimitive(periodOnDoubleSpaceEnabled, forKey: Keys.periodOnDoubleSpace) }
@@ -815,6 +822,7 @@ final class KeyboardSettings: ObservableObject {
         assign(\.wordDeleteDelay, defaults.object(forKey: Keys.wordDeleteDelay) as? Double ?? 1.5)
         assign(\.cursorMoveBySpaceDragEnabled, defaults.object(forKey: Keys.cursorMoveBySpaceDragEnabled) as? Bool ?? true)
         assign(\.cursorRepeatSpeed, defaults.object(forKey: Keys.cursorRepeatSpeed) as? Int ?? 1)
+        assign(\.cursorLineCharacters, defaults.object(forKey: Keys.cursorLineCharacters) as? Int ?? 0)
         assign(\.periodOnDoubleSpaceEnabled, defaults.object(forKey: Keys.periodOnDoubleSpace) as? Bool ?? true)
         assign(\.autoSpaceOnPauseEnabled, defaults.object(forKey: Keys.autoSpaceOnPause) as? Bool ?? true)
         assign(\.gestureHabitEnabled, defaults.object(forKey: Keys.gestureHabitEnabled) as? Bool ?? true)
@@ -1097,6 +1105,7 @@ final class KeyboardSettings: ObservableObject {
         wordDeleteDelay = 1.5
         cursorMoveBySpaceDragEnabled = true
         cursorRepeatSpeed = 1
+        cursorLineCharacters = 0
         periodOnDoubleSpaceEnabled = true
         autoSpaceOnPauseEnabled = true
         gestureHabitEnabled = true
