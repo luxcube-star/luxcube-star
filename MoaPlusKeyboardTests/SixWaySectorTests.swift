@@ -233,6 +233,34 @@ final class SixWaySectorTests: XCTestCase {
         }
     }
 
+    /// 설정 화면 원그림의 칸(`recognizedRange`) 안으로 그으면 인식기도 그 방향이어야 한다 (제보 2026-12-31 —
+    /// 그림이 프리셋 회전 15° 를 빼고 그려 인식과 어긋나 보였다). 끈 칸은 `isOff`.
+    func test_recognizedRange_matchesRecognizer() {
+        let order: [GestureDirection] = [.right, .upRight, .up, .upLeft, .left, .downLeft, .down, .downRight]
+        for mode in [SwipeMode.sixWayRight, .sixWayLeft, .sixWayRightTilted, .both] {
+            var profile = SwipeProfile.bothHands.applyingPreset(mode)
+            for userRotation in [0.0, 7.0] {
+                profile.axisRotation = userRotation
+                let rotation = profile.effectiveAxisRotation
+                for (i, sector) in profile.sectors.enumerated() {
+                    if sector.isOff { continue }
+                    let range = sector.recognizedRange(rotation: rotation)
+                    for deg in stride(from: range.start + 0.5, to: range.end, by: 1) {
+                        let rad = deg * .pi / 180
+                        let d = GestureDirection.from(vector: CGVector(dx: cos(rad) * 100, dy: -sin(rad) * 100),
+                                                      sectors: profile.sectors, rotationOffset: rotation, threshold: 1)
+                        XCTAssertEqual(d, order[i], "\(mode) \(deg)°")
+                    }
+                }
+            }
+        }
+        let tilted = SwipeProfile.bothHands.applyingPreset(.sixWayRightTilted)
+        XCTAssertEqual(tilted.sectors.indices.filter { tilted.sectors[$0].isOff }, [3, 7])
+        let up = tilted.sectors[2].recognizedRange(rotation: tilted.effectiveAxisRotation)
+        XCTAssertEqual(up.start, 90)
+        XCTAssertEqual(up.end, 150, "ㅗ 는 바로 위에서 왼쪽으로 60°")
+    }
+
     func test_sixWayRightTilted_rotationRules() {
         var p = SwipeProfile.bothHands
         p.axisRotation = 3

@@ -258,7 +258,8 @@ struct DirectionPieChart: View {
                 let s = slices[i]
                 let mid = (s.mathStart + s.mathEnd) / 2
                 let r = radius * 0.65
-                Text(s.label)
+                // 폭 0 으로 끈 칸은 글자도 없다 — 옆 칸 위에 엉뚱한 모음이 겹쳐 보였다.
+                Text(s.mathEnd > s.mathStart ? s.label : "")
                     .font(.system(size: 13, weight: .heavy))
                     .foregroundColor(Color(.label))
                     .position(
@@ -374,9 +375,10 @@ extension DirectionPieChart {
         }
     }
 
-    /// Direction mapping overview — no rotation/delta, shows current mappings
+    /// Direction mapping overview — 전체 회전(프리셋 회전 포함)까지, 줄 보정은 뺀 가운데 줄 기준
     static func mappingSlices(profile: SwipeProfile) -> [PieSlice] {
-        let bases = baseSlices(sectors: profile.sectors, profile: profile)
+        let bases = baseSlices(sectors: profile.sectors, profile: profile,
+                               rotationOffset: profile.effectiveAxisRotation)
         let fixedLabels = ["ㅏ", nil, "ㅗ", nil, "ㅓ", nil, "ㅜ", nil]
 
         return bases.enumerated().map { i, b in
@@ -458,7 +460,8 @@ struct DirectionMappingView: View {
             } header: {
                 Text("대각선 방향 (커스텀)")
             } footer: {
-                Text("대각선 방향에 매핑할 모음을 선택하세요. 기본값: ↖↗=ㅣ, ↙↘=ㅡ")
+                Text("대각선 방향에 매핑할 모음을 선택하세요. 기본값: ↖↗=ㅣ, ↙↘=ㅡ"
+                     + (offDiagonalSymbols.isEmpty ? "" : "\n지금 각도 설정에서는 원래 \(offDiagonalSymbols) 칸이 꺼져 있어(폭 0) 그 매핑은 쓰이지 않습니다. 실제 구역은 위 그림을 보세요."))
             }
 
             Section {
@@ -474,6 +477,13 @@ struct DirectionMappingView: View {
             }
         }
         .navigationTitle("방향별 모음 매핑")
+    }
+
+    /// 폭 0 으로 끈 대각선(「↖ · ↘」).
+    private var offDiagonalSymbols: String {
+        let sectors = settings.gestureSettings.swipeProfile.sectors
+        return [1, 3, 5, 7].filter { $0 < sectors.count && sectors[$0].isOff }
+            .map { DirectionSector.directionSymbols[$0] }.joined(separator: " · ")
     }
 
     private func directionRow(_ symbol: String, _ vowel: String, fixed: Bool) -> some View {
@@ -582,7 +592,7 @@ struct SectorAngleHybridView: View {
         } header: {
             Text("인식 범위")
         } footer: {
-            Text("방향을 탭해 선택한 뒤, 선택된 방향의 좌/우 경계 손잡이를 끌거나 아래 슬라이더로 폭을 조절합니다. 점선은 기본값(±22.5°)입니다. (미리보기는 폭만 보여주며 전체 회전은 제외됩니다.)")
+            Text("방향을 탭해 선택한 뒤, 선택된 방향의 좌/우 경계 손잡이를 끌거나 아래 슬라이더로 폭을 조절합니다. 점선은 기본값(±22.5°)입니다. 전체 회전과 프리셋에 붙은 회전까지 더한, 실제로 인식하는 구역입니다(세로 라인별 보정 · 새모아가 맞춘 각도는 빼고 보여 줍니다). 원 밖의 「끔」은 쓰지 않는 칸입니다.")
         }
     }
 
@@ -708,7 +718,8 @@ struct SectorAngleHybridView: View {
         guard !isFourWay else { return }
         draggingHandle = side
         let centre = selectedSector.centerAngle
-        let signed = signedDelta(from: centre, to: touchAngle)
+        // 그림이 회전까지 더해 그려지므로 손가락 각도에서 회전을 뺀다.
+        let signed = signedDelta(from: centre, to: touchAngle - profile.effectiveAxisRotation)
         // Left handle lives on the CCW (+) edge, right handle on the CW (−) edge.
         let raw = side == .left ? signed : -signed
         let clamped = min(max(raw, Self.widthRange.lowerBound), Self.widthRange.upperBound)
@@ -795,6 +806,7 @@ struct SectorAngleHybridView: View {
         case 5: mapping = profile.downLeftMapping
         default: mapping = profile.downRightMapping
         }
+        if sectors[i].isOff { return "\(symbols[i]) 꺼진 칸" }
         return "\(symbols[i]) \(DirectionPieChart.labelForMapping(mapping, symbol: symbols[i]))"
     }
 }
@@ -815,6 +827,8 @@ private struct PerSidePieChart: View {
     let onDragEnded: () -> Void
 
     private var count: Int { min(sectors.count, 8) }
+    /// 인식기와 같은 전체 회전(프리셋 회전 포함, 4방향 전용이면 0). 칸 · 점선 · 글자 · 손잡이가 모두 따른다.
+    private var rotation: Double { profile.effectiveAxisRotation }
 
     var body: some View {
         GeometryReader { geo in
@@ -828,10 +842,9 @@ private struct PerSidePieChart: View {
                     for i in 0..<count {
                         let s = sectors[i]
                         // CCW edge = centre + leftHalfWidth; CW edge = centre − rightHalfWidth.
-                        let startDeg = s.centerAngle - s.rightHalfWidth
-                        let endDeg = s.centerAngle + s.leftHalfWidth
+                        let range = s.recognizedRange(rotation: rotation)
                         let path = wedgePath(cx: cx, cy: cy, radius: radius,
-                                             fromDeg: startDeg, toDeg: endDeg)
+                                             fromDeg: range.start, toDeg: range.end)
                         let isSel = i == selectedIndex
                         ctx.fill(path, with: .color(colors[i].opacity(isSel ? 0.85 : 0.28)))
                         ctx.stroke(path, with: .color(colors[i].opacity(isSel ? 0.9 : 0.45)),
@@ -840,7 +853,7 @@ private struct PerSidePieChart: View {
 
                     // Default ±22.5° dotted reference on the selected sector.
                     if selectedIndex < count {
-                        let c = sectors[selectedIndex].centerAngle
+                        let c = sectors[selectedIndex].centerAngle + rotation
                         for edge in [c - 22.5, c + 22.5] {
                             var line = Path()
                             line.move(to: centre)
@@ -856,11 +869,14 @@ private struct PerSidePieChart: View {
 
                 // Tap-selectable labels per direction.
                 ForEach(0..<count, id: \.self) { i in
-                    let mid = sectors[i].centerAngle
-                    let lp = point(cx: cx, cy: cy, radius: radius * 0.66, deg: mid)
+                    // 글자는 칸 한가운데. 폭 0 으로 끈 칸은 원 밖에 「끔」 — 골라서 다시 넓힐 수 있게 남긴다.
+                    let off = sectors[i].isOff
+                    let range = sectors[i].recognizedRange(rotation: rotation)
+                    let lp = point(cx: cx, cy: cy, radius: off ? radius + 18 : radius * 0.66,
+                                   deg: (range.start + range.end) / 2)
                     Text(label(at: i))
-                        .font(.system(size: 13, weight: .heavy))
-                        .foregroundColor(Color(.label))
+                        .font(.system(size: off ? 10 : 13, weight: off ? .regular : .heavy))
+                        .foregroundColor(off ? Color(.secondaryLabel) : Color(.label))
                         .padding(6)
                         .contentShape(Rectangle())
                         .position(x: lp.x, y: lp.y)
@@ -873,12 +889,12 @@ private struct PerSidePieChart: View {
 
                 // Drag handles on the selected sector's two boundaries.
                 if selectedIndex < count {
-                    let s = sectors[selectedIndex]
+                    let range = sectors[selectedIndex].recognizedRange(rotation: rotation)
                     handle(side: .left,
-                           deg: s.centerAngle + s.leftHalfWidth,
+                           deg: range.end,
                            cx: cx, cy: cy, radius: radius, centre: centre)
                     handle(side: .right,
-                           deg: s.centerAngle - s.rightHalfWidth,
+                           deg: range.start,
                            cx: cx, cy: cy, radius: radius, centre: centre)
                 }
             }
@@ -946,6 +962,7 @@ private struct PerSidePieChart: View {
 
     private func label(at i: Int) -> String {
         let fixed = ["ㅏ", nil, "ㅗ", nil, "ㅓ", nil, "ㅜ", nil]
+        if sectors[i].isOff { return "끔" }
         if let f = fixed[i] { return f }
         return diagonalLabel(at: i)
     }

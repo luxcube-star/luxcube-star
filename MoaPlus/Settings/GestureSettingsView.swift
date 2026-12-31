@@ -294,7 +294,15 @@ struct GestureSettingsView: View {
 
     private var mappingSummary: String {
         let p = settings.gestureSettings.swipeProfile
-        return "↖\(p.upLeftMapping.displayName) ↗\(p.upRightMapping.displayName)"
+        // 6방향 프리셋은 쓰는 대각선 한 쌍만 — 꺼진 ↖ 를 「↖ㅣ」 로 적으면 설명(↖는 ㅗ)과 어긋난다.
+        switch p.mode {
+        case .sixWayRight, .sixWayRightTilted:
+            return "↗\(p.upRightMapping.displayName) ↙\(p.downLeftMapping.displayName)"
+        case .sixWayLeft:
+            return "↖\(p.upLeftMapping.displayName) ↘\(p.downRightMapping.displayName)"
+        case .right, .left, .both, .custom:
+            return "↖\(p.upLeftMapping.displayName) ↗\(p.upRightMapping.displayName)"
+        }
     }
 
     private var swipeModeDescription: String {

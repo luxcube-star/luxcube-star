@@ -404,6 +404,17 @@ extension DirectionSector {
     static let directionSymbols = ["→", "↗", "↑", "↖", "←", "↙", "↓", "↘"]
 }
 
+extension DirectionSector {
+    /// 폭 0 으로 끈 칸(6방향 프리셋의 쓰지 않는 대각선) — 인식기가 내지 않으므로 그림에도 모음을 적지 않는다.
+    var isOff: Bool { leftHalfWidth + rightHalfWidth <= 0 }
+
+    /// 전체 회전까지 더해 실제로 인식하는 칸의 시작 · 끝 각도(수학 방향). 설정 화면 원그림이 쓴다 —
+    /// 회전을 빼고 그리면 6방향 ↖ㅗ ↘ㅜ(프리셋 회전 15°)의 그림이 인식과 15° 어긋난다 (제보 2026-12-31).
+    func recognizedRange(rotation: Double) -> (start: Double, end: Double) {
+        (centerAngle - rightHalfWidth + rotation, centerAngle + leftHalfWidth + rotation)
+    }
+}
+
 extension Array where Element == DirectionSector {
     /// Applies per-column diagonal width deltas the way the recogniser does
     /// (`GestureAnalyzer.effectiveSectors`): the ㅣ delta widens ↗(1)/↖(3) and
@@ -421,7 +432,7 @@ extension Array where Element == DirectionSector {
     /// 없는 「ㅣ」 조각을 그렸다(6방향 ↖ㅗ ↘ㅜ 에서는 ㅗ 구역 한가운데).
     func applyingDiagonalDeltas(iDelta: Double, euDelta: Double) -> [DirectionSector] {
         var copy = self
-        func isOff(_ idx: Int) -> Bool { self[idx].leftHalfWidth + self[idx].rightHalfWidth <= 0 }
+        func isOff(_ idx: Int) -> Bool { self[idx].isOff }
         for idx in [1, 3] where idx < copy.count && !isOff(idx) {
             copy[idx].leftHalfWidth += iDelta
             copy[idx].rightHalfWidth += iDelta

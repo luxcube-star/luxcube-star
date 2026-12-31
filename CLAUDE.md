@@ -742,6 +742,8 @@ KeyboardSettings (싱글톤, App Group UserDefaults, ObservableObject)
 **6방향 (↖ㅗ ↘ㅜ)** (`.sixWayRightTilted`, 새모아 2026-11-28 사용자 결정): 섹터는 오른손형 그대로 + 프리셋 회전 15°
 (`SwipeProfile.presetRotation`) — `effectiveAxisRotation` 한 곳에서 더하므로 인식기 · 첫 획 다시 읽기 · 구역 보기 · 앱 원그림이 같다.
 저장값 `axisRotation` 은 사용자 몫만. 지금 각도를 직접 설정으로 이어받을 때(`convertingToCustom` — 각도 편집기) 프리셋 회전을 저장값으로 옮긴다.
+설정 화면 원그림(각도 편집 `PerSidePieChart` · 매핑 `mappingSlices`)도 `effectiveAxisRotation` 을 더해 그린다(제보 2026-12-31 — 빼고 그려 그림이 인식과 15° 어긋나 보였다).
+칸 각도는 `DirectionSector.recognizedRange(rotation:)`, 폭 0 칸은 `isOff` 로 모음 글자를 감춤 (`SixWaySectorTests.test_recognizedRange_matchesRecognizer`)
 **직접 설정 기억하기** (새모아 2026-11-28 사용자 「나」): 직접 설정 → 프리셋으로 갈 때 각도를 `savedCustomSectors` 에 보관, 목록에서
 「직접 설정」을 다시 고르면(`applyingPreset(.custom)`) 그 각도로 되살림(회전은 더하지 않음 · 보관 없으면 `convertingToCustom`). 편집기에서
 손대면 보관을 버림(편집기는 `applyingPreset(.custom)` 을 부르면 안 됨 — 고친 각도 대신 예전 각도가 돌아온다) · 전체 초기화도 버림
