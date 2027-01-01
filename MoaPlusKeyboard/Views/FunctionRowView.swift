@@ -10,7 +10,8 @@ struct FunctionRowView: View {
     let onReturnPressed: () -> Void
     var onCursorMoveDelta: ((Int) -> Void)? = nil
     /// 스페이스 위아래 끌기 — (줄 수, 이번 끌기의 첫 이동인가) → 커서가 움직였나.
-    var onCursorMoveLines: ((Int, Bool) -> Bool)? = nil
+    /// (줄 수, 이번 끌기의 첫 이동인가, 움직이면 부를 것)
+    var onCursorMoveLines: ((Int, Bool, @escaping () -> Void) -> Void)? = nil
     /// Active symbol-keypad page. Drives the page-toggle key label (#+= / 123).
     var symbolPage: Int = 0
     /// Fired by the symbol-mode page-toggle key (slot B position). nil outside
@@ -120,7 +121,7 @@ struct FunctionRowView: View {
                 height: height,
                 onTap: onSpacePressed,
                 onCursorMove: onCursorMoveDelta ?? { _ in },
-                onCursorMoveLines: onCursorMoveLines ?? { _, _ in false }
+                onCursorMoveLines: onCursorMoveLines ?? { _, _, _ in }
             )
 
             FunctionKeyView(
@@ -282,7 +283,7 @@ struct FunctionRowView: View {
                 height: height,
                 onTap: onSpacePressed,
                 onCursorMove: onCursorMoveDelta ?? { _ in },
-                onCursorMoveLines: onCursorMoveLines ?? { _, _ in false }
+                onCursorMoveLines: onCursorMoveLines ?? { _, _, _ in }
             )
 
             FunctionKeyView(
@@ -324,7 +325,7 @@ struct FunctionRowView: View {
                 height: height,
                 onTap: onSpacePressed,
                 onCursorMove: onCursorMoveDelta ?? { _ in },
-                onCursorMoveLines: onCursorMoveLines ?? { _, _ in false }
+                onCursorMoveLines: onCursorMoveLines ?? { _, _, _ in }
             )
 
             // Slot B — punctuation (B2) or vowel key (B1) per layout customization.
@@ -406,7 +407,7 @@ struct FunctionRowView: View {
                 height: height,
                 onTap: onSpacePressed,
                 onCursorMove: onCursorMoveDelta ?? { _ in },
-                onCursorMoveLines: onCursorMoveLines ?? { _, _ in false }
+                onCursorMoveLines: onCursorMoveLines ?? { _, _, _ in }
             )
 
             // Slot B — symbol-page toggle in symbol mode, else punctuation/vowel per customization.
@@ -915,7 +916,7 @@ struct SpaceKeyView: View {
     let height: CGFloat
     let onTap: () -> Void
     let onCursorMove: (Int) -> Void
-    var onCursorMoveLines: (Int, Bool) -> Bool = { _, _ in false }
+    var onCursorMoveLines: (Int, Bool, @escaping () -> Void) -> Void = { _, _, _ in }
 
     @State private var isPressed = false
     @State private var didDrag = false
@@ -1014,7 +1015,7 @@ struct SpaceKeyView: View {
                             }
                             verticalDrag.reset()
                             verticalDrag.onMove = { lines, isFirst in
-                                if onCursorMoveLines(lines, isFirst) { pressTrace.didMoveCursor = true }
+                                onCursorMoveLines(lines, isFirst) { pressTrace.didMoveCursor = true }
                             }
                         }
                         if dragAxis == .vertical {

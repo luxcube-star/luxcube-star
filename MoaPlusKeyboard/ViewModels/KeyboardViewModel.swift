@@ -1186,6 +1186,7 @@ class KeyboardViewModel: ObservableObject {
     func moveCursor(by offset: Int) {
         typoMarkPending = false
         guard offset != 0 else { return }
+        cancelLineMove()
         autoSpaceJustInserted = false
         // Freeze any in-progress composition at its current screen position.
         // commitCurrent() clears internal state without touching the proxy.
@@ -1199,29 +1200,55 @@ class KeyboardViewModel: ObservableObject {
         scheduleAutoCapitalizationRefresh()
     }
 
-    /// 위아래 줄 이동에서 지키려는 가로 자리(pt). 짧은 줄을 지나도 원래 자리로 돌아온다.
-    private var verticalCursorX: CGFloat?
+    /// 이번 위아래 끌기 — 읽은 글과 지키려는 가로 자리를 들고 있다 (`CursorLineMover`).
+    private var lineMover: CursorLineMover?
+    /// 앞뒤 글이 바뀌기를 기다리는 데 쓴다. 테스트에서 바꿔 끼운다.
+    var lineMoveScheduler: (TimeInterval, @escaping () -> Void) -> Void = { delay, block in
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: block)
+    }
     /// 자동일 때 화면 폭에서 빼는 입력란 양옆 여백 — 짐작값. 앱마다 달라 설정에서 한 줄 글자 수로 바꿀 수 있다.
     private static let assumedFieldMargin: CGFloat = 40
 
-    /// 커서를 줄 단위로 옮긴다 (스페이스바 위아래 끌기, 새모아 2027-01-01). 음수 = 위. 움직였으면 `true`.
+    /// 커서를 줄 단위로 옮긴다 (스페이스바 위아래 끌기, 새모아 2027-01-01). 음수 = 위. 움직이면 `onMoved` —
+    /// 앱이 글을 문장 · 문단까지만 줘서 더 읽어야 하면 조금 뒤에 불린다.
     /// 줄바꿈은 정확하고, 화면 폭으로 저절로 접힌 줄은 입력란 폭을 짐작한 어림이다 (`CursorLineMap`).
-    @discardableResult
-    func moveCursor(lines: Int, startsNewDrag: Bool) -> Bool {
-        if startsNewDrag { verticalCursorX = nil }
-        guard lines != 0 else { return false }
-        let font = CursorLineMap.font(size: UIFont.preferredFont(forTextStyle: .body).pointSize)
-        guard let move = CursorLineMap.move(before: delegate?.textBeforeCursor() ?? "",
-                                            after: delegate?.textAfterCursor() ?? "",
-                                            lines: lines, goalX: verticalCursorX,
-                                            lineWidth: assumedLineWidth(font: font), font: font) else {
-            SpaceKeyDiagnostics.recordLineMove(moved: false)
-            return false
+    func moveCursor(lines: Int, startsNewDrag: Bool, onMoved: @escaping () -> Void = {}) {
+        guard lines != 0, !previewMode else { return }
+        if startsNewDrag { cancelLineMove() }
+        typoMarkPending = false
+        commitCurrent()
+        let mover: CursorLineMover
+        if let current = lineMover {
+            mover = current
+        } else {
+            let font = CursorLineMap.font(size: UIFont.preferredFont(forTextStyle: .body).pointSize)
+            let width = assumedLineWidth(font: font)
+            // 받은 글만으로 옮길 줄이 보이면 바로 움직인 것으로 친다 — 읽는 동안 손을 떼도 공백이 들어가지 않게.
+            if CursorLineMap.move(before: delegate?.textBeforeCursor() ?? "", after: delegate?.textAfterCursor() ?? "",
+                                  lines: lines, lineWidth: width, font: font) != nil { onMoved() }
+            mover = CursorLineMover(host: .init(
+                before: { [weak self] in self?.delegate?.textBeforeCursor() ?? "" },
+                after: { [weak self] in self?.delegate?.textAfterCursor() ?? "" },
+                jump: { [weak self] in self?.delegate?.moveCursor(by: $0) },
+                later: lineMoveScheduler), lineWidth: width, font: font)
+            lineMover = mover
         }
-        verticalCursorX = move.x
-        SpaceKeyDiagnostics.recordLineMove(moved: true)
-        moveCursor(by: move.offset)
-        return true
+        mover.move(lines: lines) { [weak self] moved in
+            SpaceKeyDiagnostics.recordLineMove(moved: moved)
+            guard moved, let self else { return }
+            self.autoSpaceJustInserted = false
+            self.abbreviationEngine.resetBuffer()
+            self.habitTracker.reset()
+            self.predictionEngine.resetRecognitionTrace()
+            self.scheduleAutoCapitalizationRefresh()
+            onMoved()
+        }
+    }
+
+    /// 다른 키 · 커서 이동이 오면 줄 이동을 끝낸다 — 글을 읽던 중이면 커서를 원래 자리로 되돌린다.
+    private func cancelLineMove() {
+        lineMover?.cancel()
+        lineMover = nil
     }
 
     private func assumedLineWidth(font: CTFont) -> CGFloat? {
@@ -1308,6 +1335,7 @@ class KeyboardViewModel: ObservableObject {
 
     /// 추천 단어를 고른다: 캐럿 앞 단어를 지우고 추천 + 공백을 넣는다.
     func acceptWordSuggestion(_ word: String) {
+        cancelLineMove()
         typoMarkPending = false
         guard !previewMode else { return }
         // 후보를 고른 단어가 아직 캐럿 앞에 있을 때만 바꾼다. 캐럿 탭을 알리지 않는 호스트(SwiftUI TextField 등)
@@ -2275,7 +2303,9 @@ class KeyboardViewModel: ObservableObject {
 
     /// 기다리던 저절로 띄기를 취소한다. 키보드가 내려갈 때도 부른다.
     /// `cause` 는 리포트 「저절로 띄기」 줄의 셈에만 쓴다(기다리던 것이 있을 때만 센다).
+    /// 모든 입력이 지나는 길이라 글을 읽던 줄 이동도 여기서 끝낸다.
     func cancelAutoSpace(_ cause: AutoSpaceDiagnostics.CancelCause = .other) {
+        cancelLineMove()
         if let work = autoSpaceWorkItem {
             work.cancel()
             AutoSpaceDiagnostics.cancelled(cause)
@@ -2661,14 +2691,15 @@ class KeyboardViewModel: ObservableObject {
     }
 
     /// Delete one word (characters until previous space or line break)
-    private func deleteWord() {
-        // The runtime delegate is always `KeyboardViewController`; this
-        // cast only fails in a unit-test stub. Tests don't exercise word
-        // delete, so silently no-op rather than guess at character counts.
-        guard let vc = delegate as? KeyboardViewController else { return }
-        let before = vc.textDocumentProxy.documentContextBeforeInput ?? ""
-        if before.isEmpty { return }
+    func deleteWord() {
+        let before = delegate?.textBeforeCursor() ?? ""
         noteHabitDeletion()
+        // 문장 · 문단 맨 앞에서는 앱이 앞 글을 비워 준다 — 글의 처음이 아니다. 한 글자(줄바꿈 등)를 지우면
+        // 그 앞 글이 다시 온다. 여기서 그냥 돌아가면 꾹 눌러 지우기가 문단마다 멈춘다 (제보 2027-01-01).
+        if before.isEmpty {
+            delegate?.deleteBackward()
+            return
+        }
 
         // Find the last word boundary (space, newline, or punctuation)
         let trimmed = before.hasSuffix(" ") ? String(before.dropLast()) : before

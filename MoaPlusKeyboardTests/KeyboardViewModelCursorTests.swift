@@ -59,24 +59,62 @@ final class KeyboardViewModelCursorTests: XCTestCase {
 
     // MARK: - 줄 이동 (스페이스바 위아래 끌기)
 
-    func testMoveCursorLines_movesDelegateAndCommits() {
+    private func lineHost(_ text: String, caret: Int, perLine: Int = 0) -> ParagraphHost {
         let settings = KeyboardSettings.shared
         let original = settings.cursorLineCharacters
-        defer { settings.cursorLineCharacters = original }
-        settings.cursorLineCharacters = 0
-        viewModel.inputConsonant(.ㅂ)
-        delegate.before = "가나\nㅂ"
-        XCTAssertTrue(viewModel.moveCursor(lines: -1, startsNewDrag: true))
-        XCTAssertEqual(delegate.cursorMoves, [-3])
-        XCTAssertEqual(viewModel.composingText, "")
-        delegate.before = "가"
-        XCTAssertFalse(viewModel.moveCursor(lines: -1, startsNewDrag: true))
-        XCTAssertEqual(delegate.cursorMoves, [-3])
-        // 한 줄 글자 수를 정하면 줄바꿈이 없어도 접힌 줄로 옮긴다.
-        settings.cursorLineCharacters = 10
-        delegate.before = String(repeating: "가", count: 25)
-        XCTAssertTrue(viewModel.moveCursor(lines: -1, startsNewDrag: true))
-        XCTAssertEqual(delegate.cursorMoves, [-3, -10])
+        addTeardownBlock { settings.cursorLineCharacters = original }
+        settings.cursorLineCharacters = perLine
+        let host = ParagraphHost(text, caret: caret)
+        viewModel.delegate = host
+        viewModel.lineMoveScheduler = { _, block in host.waiting.append(block) }
+        return host
+    }
+
+    /// 앱이 그 문단 글만 줄 때도 다음 문단의 같은 칸으로 간다 (제보: 다음 문장 처음으로 감).
+    func testMoveCursorLines_hostGivesOnlyOneParagraph() {
+        let host = lineHost("가나다라\n마바사아\n자차카타", caret: 3)
+        var moved = false
+        viewModel.moveCursor(lines: 1, startsNewDrag: true) { moved = true }
+        host.settle()
+        XCTAssertEqual(host.caret, 8)
+        XCTAssertTrue(moved)
+        viewModel.moveCursor(lines: 1, startsNewDrag: false)
+        host.settle()
+        XCTAssertEqual(host.caret, 13)
+        viewModel.moveCursor(lines: -2, startsNewDrag: true)
+        host.settle()
+        XCTAssertEqual(host.caret, 3)
+    }
+
+    /// 글을 읽던 중에 키를 누르면 커서가 원래 자리로 돌아온다. 어느 순간에 끊겨도 같다.
+    func testMoveCursorLines_keyPressWhileReading_restoresCaret() {
+        for steps in 0..<12 {
+            let host = lineHost("가나\n다라마바\n사아", caret: 5)
+            viewModel.moveCursor(lines: -2, startsNewDrag: true)
+            for _ in 0..<steps where !host.waiting.isEmpty { host.waiting.removeFirst()() }
+            let finished = host.waiting.isEmpty
+            viewModel.keyPressFeedback()
+            host.settle()
+            if !finished { XCTAssertEqual(host.caret, 5, "\(steps)") }
+        }
+    }
+
+    /// 글 끝에서 치다가 아래로 미끄러진 것은 움직인 것이 아니다 — 공백이 들어가야 한다.
+    func testMoveCursorLines_downAtEnd_doesNotMove() {
+        let host = lineHost("가나\n다라", caret: 5)
+        viewModel.moveCursor(lines: 1, startsNewDrag: true) { XCTFail() }
+        host.settle()
+        XCTAssertEqual(host.caret, 5)
+    }
+
+    // MARK: - 꾹 눌러 단어 지우기
+
+    /// 문단 맨 앞에서 앱이 앞 글을 비워 줘도 멈추지 않고 끝까지 지운다 (제보 2027-01-01).
+    func testDeleteWord_continuesAcrossParagraphs() {
+        let host = ParagraphHost("가나 다라\n\n마바 사아\n자차", caret: 15)
+        viewModel.delegate = host
+        for _ in 0..<12 { viewModel.deleteWord() }
+        XCTAssertEqual(host.text, "")
     }
 
     func testVerticalDrag_axisAndThrottle() {
@@ -178,4 +216,43 @@ private final class MockKeyboardDelegate: KeyboardViewModelDelegate {
     var before: String?
     func moveCursor(by offset: Int) { cursorMoves.append(offset) }
     func textBeforeCursor() -> String? { before }
+}
+
+/// 진짜 앱처럼 커서가 든 문단의 글만 준다.
+private final class ParagraphHost: KeyboardViewModelDelegate {
+    private var characters: [Character]
+    private(set) var caret: Int
+    var waiting: [() -> Void] = []
+    var text: String { String(characters) }
+
+    init(_ text: String, caret: Int) {
+        characters = Array(text)
+        self.caret = min(caret, characters.count)
+    }
+
+    func settle() { while !waiting.isEmpty { waiting.removeFirst()() } }
+
+    func insertText(_ text: String) { characters.insert(contentsOf: Array(text), at: caret); caret += text.count }
+    func deleteBackward() {
+        guard caret > 0 else { return }
+        caret -= 1
+        characters.remove(at: caret)
+    }
+    func updateComposingText(from previous: String, to current: String) {
+        for _ in previous { deleteBackward() }
+        insertText(current)
+    }
+    func switchToNextKeyboard() {}
+    func triggerHapticFeedback() {}
+    func moveCursor(by offset: Int) { caret = max(0, min(characters.count, caret + offset)) }
+    func textBeforeCursor() -> String? {
+        let part = characters[..<caret]
+        let start = part.lastIndex(of: "\n").map { $0 + 1 } ?? 0
+        return start == caret ? nil : String(part[start...])
+    }
+    func textAfterCursor() -> String? {
+        let part = characters[caret...]
+        let end = part.firstIndex(of: "\n") ?? characters.count
+        return end == caret ? nil : String(part[..<end])
+    }
 }
