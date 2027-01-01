@@ -499,7 +499,7 @@ class KeyboardViewModel: ObservableObject {
         if previewMode { return }
         supersedeHeldGridKey()
         stopBackspaceRepeat()
-        commitCurrent()
+        commitCurrent(fixingTypo: true)
         symbolPage = 0   // 심볼 진입/이탈 시 항상 page 0 에서 시작
         keyboardMode = keyboardMode.toggleSymbol()
     }
@@ -516,7 +516,7 @@ class KeyboardViewModel: ObservableObject {
         if previewMode { return }
         supersedeHeldGridKey()
         stopBackspaceRepeat()
-        commitCurrent()
+        commitCurrent(fixingTypo: true)
         symbolPage = 0   // 심볼→문자 전환 시 페이지 상태 초기화
         keyboardMode = keyboardMode.toggleLetter()
         // Abbreviation engine applies in both Korean and English; reset the
@@ -909,7 +909,7 @@ class KeyboardViewModel: ObservableObject {
         if previewMode { return }
         pendingPredictionLearn = true
         let resolved = shiftedSymbolIfNeeded(symbol)
-        commitCurrent()
+        commitCurrent(fixingTypo: true)
         // 저절로 띈 공백 · 추천 고르기가 붙인 공백 바로 뒤의 문장부호는 그 공백을 지우고 붙인다
         // ("감사합니다 " + "." → "감사합니다."). 직접 친 스페이스 뒤는 그대로 (개선 방안 9번).
         var removedAttachedSpace = false
@@ -942,7 +942,7 @@ class KeyboardViewModel: ObservableObject {
         cancelAutoSpace()
         autoSpaceJustInserted = false
         if previewMode { return }
-        commitCurrent()
+        commitCurrent(fixingTypo: true)
         if insertWithAutoBracket(number) {
             // Bracket pair inserted
         } else {
@@ -1089,7 +1089,7 @@ class KeyboardViewModel: ObservableObject {
         // first so backspace acts at the current caret, not on stale state.
         freezeComposerIfCaretMoved()
         if abbreviationEngine.processBackspace() {
-            triggerHapticFeedback()
+            keyPressFeedback(.delete)
             return
         }
         let action = composer.deleteBackward(
@@ -1099,7 +1099,7 @@ class KeyboardViewModel: ObservableObject {
         } else {
             handleComposerAction(action)
         }
-        triggerHapticFeedback()
+        keyPressFeedback(.delete)
         scheduleAutoCapitalizationRefresh()
     }
 
@@ -1111,7 +1111,7 @@ class KeyboardViewModel: ObservableObject {
         if previewMode { return }
         pendingPredictionLearn = true
         // Commit composing text first (feeds abbreviation engine via commitCurrent)
-        commitCurrent()
+        commitCurrent(fixingTypo: true)
         // An abbreviation that just expanded already inserted its own trailing
         // space (`replacement + " "`). Snapshot that BEFORE processCharacter
         // clears the flag: otherwise this space would be read as the user's
@@ -1157,7 +1157,7 @@ class KeyboardViewModel: ObservableObject {
         autoSpacePausedByBackspace = false
         if previewMode { return }
         pendingPredictionLearn = true
-        commitCurrent()
+        commitCurrent(fixingTypo: true)
         abbreviationEngine.processCharacter("\n")
         if !abbreviationEngine.canRestoreLastExpansion {
             delegate?.insertText("\n")
@@ -1167,7 +1167,7 @@ class KeyboardViewModel: ObservableObject {
 
     func switchKeyboard() {
         stopBackspaceRepeat()
-        commitCurrent()
+        commitCurrent(fixingTypo: true)
         delegate?.switchToNextKeyboard()
     }
 
@@ -1176,7 +1176,7 @@ class KeyboardViewModel: ObservableObject {
     func dismissKeyboard() {
         typoMarkPending = false
         stopBackspaceRepeat()
-        commitCurrent()
+        commitCurrent(fixingTypo: true)
         delegate?.hideKeyboard()
     }
 
@@ -2138,7 +2138,7 @@ class KeyboardViewModel: ObservableObject {
         pendingAcceptedPredictionWord = word.split(separator: " ").last.map(String.init) ?? word
         predictionStatsDirty = true
         pendingPredictionLearn = true
-        triggerHapticFeedback()
+        delegate?.triggerHapticFeedback()
         scheduleAutoCapitalizationRefresh()
         schedulePredictionRefresh()
     }
@@ -2521,13 +2521,21 @@ class KeyboardViewModel: ObservableObject {
         case .update:
             updateComposingText()
         case .commit, .commitAndUpdate, .commitAndCommit:
-            let committed = composer.flushCommittedText()
+            var committed = composer.flushCommittedText()
+            // 화면을 지우기 전에 판정해야 앞 글자를 읽을 수 있다.
+            let typoFix = doubleFinalTypoFix(for: committed)
 
             // 1. First, delete the composing text currently on screen
             for _ in lastComposingText {
                 delegate?.deleteBackward()
             }
             lastComposingText = ""
+
+            if let typoFix {
+                delegate?.deleteBackward()
+                abbreviationEngine.dropLastFromBuffer()
+                committed = typoFix
+            }
 
             // 2. Insert the committed text
             if !committed.isEmpty {
@@ -2562,7 +2570,24 @@ class KeyboardViewModel: ObservableObject {
         delegate?.updateComposingText(from: previous, to: composing)
     }
 
-    private func commitCurrent() {
+    /// 조합 글자 `second` 가 확정될 때 그 앞 글자와 합쳐 겹받침 오타면 대신할 글자. 호스트 문맥이 없으면 nil.
+    private func doubleFinalTypoFix(for second: String) -> String? {
+        guard KeyboardSettings.shared.doubleFinalTypoFixEnabled, !lastComposingText.isEmpty,
+              delegate?.hostHasSelection() != true,   // 선택이 있으면 첫 삭제가 선택을 지운다
+              let before = delegate?.textBeforeCursor(), before.hasSuffix(lastComposingText),
+              let first = before.dropLast(lastComposingText.count).last else { return nil }
+        return HangulConstants.doubleFinalTypos[String(first) + second]
+    }
+
+    /// - Parameter fixingTypo: 사용자가 글자를 끝낸 입력에서만 `true`. 커서 이동·후보 선택은
+    ///   화면을 고치지 않아야 하거나 지울 글자 수를 먼저 세어 두므로 `false`.
+    private func commitCurrent(fixingTypo: Bool = false) {
+        if fixingTypo, let typoFix = doubleFinalTypoFix(for: lastComposingText) {
+            for _ in 0...lastComposingText.count { delegate?.deleteBackward() }
+            delegate?.insertText(typoFix)
+            abbreviationEngine.dropLastFromBuffer()
+            lastComposingText = typoFix
+        }
         // The composing character is already on screen, so just reset state
         // without inserting it again.
         // Feed the current composing text to abbreviation engine before resetting.
@@ -2578,10 +2603,6 @@ class KeyboardViewModel: ObservableObject {
         delegate?.insertText(text)
     }
 
-    private func triggerHapticFeedback() {
-        delegate?.triggerHapticFeedback()
-    }
-
     /// 키를 **누르는 순간** 울리는 피드백 (이슈 #23).
     ///
     /// 모아+ 는 긋기 키보드라 손가락이 붙어 있는 시간이 길다. 입력이 확정되는 시점
@@ -2591,11 +2612,11 @@ class KeyboardViewModel: ObservableObject {
     ///
     /// 백스페이스는 예외적으로 `deleteBackward()` 안에 남겨 뒀다 — 누른 즉시 한 번
     /// 지우고 자동 반복으로 이어지는 구조라, 반복 틱마다 울려야 하기 때문이다.
-    func keyPressFeedback() {
+    func keyPressFeedback(_ key: ClickKey = .key) {
         // 키를 누르는 순간 기다리던 저절로 띄기를 멈춘다 (누른 채 긋거나 끄는 동안 띄지 않게).
         cancelAutoSpace(.keyPress)
         if previewMode { return }
-        triggerHapticFeedback()
+        delegate?.triggerKeyFeedback(key)
     }
 
     /// 레이어 전환 키(한/영 · 123/한글 · 심볼 페이지 #+=/123)를 **누르는 순간**의 피드백 (이슈 #41).
@@ -2689,6 +2710,7 @@ protocol KeyboardViewModelDelegate: AnyObject {
     func hideKeyboard()
     /// 키를 누른 순간의 탭 피드백(탭 햅틱 + 클릭 사운드).
     func triggerHapticFeedback()
+    func triggerKeyFeedback(_ key: ClickKey)
     /// 레이어 전환 키를 누른 순간 — 탭 햅틱 대신 레이어 전환 햅틱 + 클릭 사운드 (이슈 #41).
     /// 프로토콜 요구사항으로 둬야 컨트롤러 구현이 동적으로 불린다(확장 기본값만 있으면 정적 디스패치로
     /// 기본값이 불린다). 기본값은 아무것도 하지 않는다 — 테스트 스텁·호스트 앱 미리보기용.
@@ -2734,6 +2756,7 @@ protocol KeyboardViewModelDelegate: AnyObject {
 
 extension KeyboardViewModelDelegate {
     func hostAllowsLearning() -> Bool { true }
+    func triggerKeyFeedback(_ key: ClickKey) { triggerHapticFeedback() }
     func hostHasSelection() -> Bool { false }
     func hostScreenWidth() -> CGFloat { 0 }
     func hideKeyboard() {}

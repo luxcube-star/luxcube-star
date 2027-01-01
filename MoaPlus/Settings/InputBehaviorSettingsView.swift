@@ -60,6 +60,12 @@ struct InputBehaviorSettingsView: View {
             }
 
             Section {
+                Toggle("겹받침 오타 자동 교정", isOn: $settings.doubleFinalTypoFixEnabled)
+            } footer: {
+                Text("겹받침을 치다 손가락이 미끄러져 생기는 오타를 고칩니다(모갓 → 몫, 어밧 → 없, 바록 → 밝). 글자가 확정될 때 정해진 33가지만 바꿉니다. '하이록스'처럼 같은 글자가 든 낱말도 바뀔 수 있습니다.")
+            }
+
+            Section {
                 Toggle("잠시 멈추면 저절로 띄기", isOn: $settings.autoSpaceOnPauseEnabled)
             } footer: {
                 Text("한글을 치다가 1초 동안 멈추면 한 칸 띄웁니다. 바로 뒤에 . , ? ! 를 치면 그 칸을 지우고 붙입니다. 백스페이스를 누르면 스페이스·엔터를 직접 치거나 추천 단어를 고를 때까지 쉽니다. 글 가운데와 이메일·주소·전화번호·비밀번호 입력란에서는 띄우지 않습니다.")

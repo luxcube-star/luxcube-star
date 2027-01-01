@@ -261,6 +261,12 @@ enum SettingsCatalog {
             keywords: ["단어", "추천", "자동완성", "완성", "예측", "후보", "자동 완성"]
         ),
         SettingsEntry(
+            title: "겹받침 오타 자동 교정",
+            icon: "gearshape",
+            destination: .inputBehavior,
+            keywords: ["겹받침", "오타", "교정", "자동교정"]
+        ),
+        SettingsEntry(
             title: "괄호 자동 닫기 · 더블 스페이스 마침표",
             icon: "gearshape",
             destination: .inputBehavior,
@@ -312,7 +318,7 @@ enum SettingsCatalog {
             destination: .feedback,
             keywords: ["소리", "사운드", "클릭", "진동", "햅틱", "무음", "끄기", "전체접근", "전체 접근", "권한", "안됨", "안울림",
                        "음량", "볼륨", "커스텀음", "기본음", "타자음", "타이핑",
-                       "기계식", "청축", "적축", "무접점", "타자기", "키감", "찰칵"]
+                       "기계식", "청축", "적축", "무접점", "타자기", "키감", "찰칵", "ASMR", "크리미", "딥 토크", "팝", "저소음", "우드", "유리"]
         ),
         SettingsEntry(
             title: "단축어",

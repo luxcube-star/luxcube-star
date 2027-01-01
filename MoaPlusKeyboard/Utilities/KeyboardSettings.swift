@@ -94,6 +94,7 @@ final class KeyboardSettings: ObservableObject {
         static let predictionLearningEnabled = "predictionLearningEnabled"
         static let predictionDictionaryMixEnabled = "predictionDictionaryMixEnabled"
         static let predictionResetToken = "predictionResetToken"
+        static let doubleFinalTypoFix = "doubleFinalTypoFix"
         static let abbreviationEnabled = "abbreviationEnabled"
         static let systemTextReplacementEnabled = "systemTextReplacementEnabled"
         static let abbreviationUndoOnBackspace = "abbreviationUndoOnBackspace"
@@ -522,6 +523,11 @@ final class KeyboardSettings: ObservableObject {
     }
     static let cursorLineCharactersRange = 8...80
 
+    /// 겹받침 오타 자동 교정 (원모아 v2.4.1 뒤, 기본 OFF)
+    @Published var doubleFinalTypoFixEnabled: Bool = false {
+        didSet { guard !isLoading else { return }; writePrimitive(doubleFinalTypoFixEnabled, forKey: Keys.doubleFinalTypoFix) }
+    }
+
     /// Double-space inserts a period (iOS-style ". " shortcut, default ON)
     @Published var periodOnDoubleSpaceEnabled: Bool = true {
         didSet { guard !isLoading else { return }; writePrimitive(periodOnDoubleSpaceEnabled, forKey: Keys.periodOnDoubleSpace) }
@@ -823,6 +829,7 @@ final class KeyboardSettings: ObservableObject {
         assign(\.cursorMoveBySpaceDragEnabled, defaults.object(forKey: Keys.cursorMoveBySpaceDragEnabled) as? Bool ?? true)
         assign(\.cursorRepeatSpeed, defaults.object(forKey: Keys.cursorRepeatSpeed) as? Int ?? 1)
         assign(\.cursorLineCharacters, defaults.object(forKey: Keys.cursorLineCharacters) as? Int ?? 0)
+        assign(\.doubleFinalTypoFixEnabled, defaults.object(forKey: Keys.doubleFinalTypoFix) as? Bool ?? false)
         assign(\.periodOnDoubleSpaceEnabled, defaults.object(forKey: Keys.periodOnDoubleSpace) as? Bool ?? true)
         assign(\.autoSpaceOnPauseEnabled, defaults.object(forKey: Keys.autoSpaceOnPause) as? Bool ?? true)
         assign(\.gestureHabitEnabled, defaults.object(forKey: Keys.gestureHabitEnabled) as? Bool ?? true)
@@ -1106,6 +1113,7 @@ final class KeyboardSettings: ObservableObject {
         cursorMoveBySpaceDragEnabled = true
         cursorRepeatSpeed = 1
         cursorLineCharacters = 0
+        doubleFinalTypoFixEnabled = false
         periodOnDoubleSpaceEnabled = true
         autoSpaceOnPauseEnabled = true
         gestureHabitEnabled = true

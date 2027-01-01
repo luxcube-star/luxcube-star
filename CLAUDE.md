@@ -289,6 +289,10 @@ CI(모아+ 추천): `.github/workflows/build-ipa.yml` 이 `claude/**` 브랜치 
   (시드 고정, 피크 -1 dBFS, tanh 포화로 앞 30ms RMS 를 -8 dBFS 로 맞춤 — 노트북만 짧아서 -8.8). raw value = 저장값 = 파일 이름이라 바꾸면 기존 선택이
   기본으로 돌아간다. 길이 0.15초 미만·번들 포함은 `ClickSoundSettingsTests` 가드. 이름에 실제 제품명을 쓰지 말 것.
   새 파일 둘은 pbxproj 멤버십 예외에 있다 — 플레이어는 앱·테스트(컨트롤러가 두 타깃에서도 컴파일), 음원은 앱(미리듣기)
+- **ASMR 타건음 · 겹받침 교정 (원모아 v2.4.1 · main 677a3c4 합침 2027-01-01)**: 누름 피드백은 키 종류(`ClickKey` .key/.space/.delete/.return)를 함께 넘긴다 —
+  컨트롤러 `triggerKeyFeedback(_:)` 하나가 햅틱 · 소리 · `EarlyTouchDiagnostics.hapticRequested()` 를 맡는다(새모아 진단 줄을 빼지 말 것). 엔터 키를 새로 그리는 곳은 `clickKey: .return`.
+  음원은 `resources/MoaKey_ASMR_SoundPack/` 폴더째 앱 · 키보드 두 타깃에 들어간다. 겹받침 교정은 글자를 끝낸 입력만 `commitCurrent(fixingTypo: true)` — 저절로 띄기도 `inputSpace()` 를 거쳐 같이 고친다.
+  커서 이동(좌우 · 위아래) · 추천 고르기는 `false` 그대로
 - **전체 접근 허용(Full Access)이 꺼지면 햅틱만이 아니라 App Group 자체가 막힌다.** Apple
   Extensibility Guide Table 8-1: open access OFF = "No shared container with containing app".
   즉 꺼진 사용자는 앱에서 바꾼 설정이 키보드에 **전혀** 전달되지 않는다 (리뷰 "테마 미적용",
@@ -638,7 +642,8 @@ KeyboardSettings (싱글톤, App Group UserDefaults, ObservableObject)
 ├── rememberLastKeyboardMode: Bool + lastKeyboardLetterMode: String (한/영 모드 복원)
 ├── clickSoundEnabled: Bool                 (독립 저장)
 ├── customClickSoundEnabled: Bool           (클릭 소리 종류, 기본 OFF = 기본음 1104. ON = 커스텀음, 전체 접근 필요)
-├── customClickSound: CustomClickSound      (커스텀음 5종, 기본 .clicky 청축 — raw value 로 저장)
+├── customClickSound: CustomClickSound      (커스텀음 5종 + ASMR 8종(`asmr*`, 키 종류별 WAV), 기본 .clicky 청축 — raw value 로 저장)
+├── doubleFinalTypoFixEnabled: Bool         (겹받침 오타 자동 교정 33쌍 `HangulConstants.doubleFinalTypos`, 기본 OFF)
 ├── clickSoundVolume: Double                (커스텀음 음량 0.1~1.0, 기본 1.0 = 파일 그대로 — 기본음에는 적용 안 됨)
 ├── customClickSoundHeadphonesUseMediaVolume: Bool (이어폰에서도 커스텀음을 미디어 음량 방식으로, 기본 OFF = 무음 모드 지킴·작음)
 ├── longPressDelay: Double                  (0.2~1.0초)
