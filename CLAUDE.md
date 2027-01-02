@@ -223,7 +223,7 @@ CI(모아+ 추천): `.github/workflows/build-ipa.yml` 이 `claude/**` 브랜치 
   기능행 키는 `EnvironmentValues.keyPressFeedback`(KeyboardView.swift 정의)으로 주입받는다.
   **입력 메서드(`inputConsonant`/`inputSpace`/`toggleLetterMode` 등)에 햅틱을 되살리지 말 것**
   — 키 하나에 진동 두 번이 된다 (`KeyboardViewModelHapticTimingTests` 가드).
-  백스페이스만 예외로 `deleteBackward()` 안에 남아 있다(자동 반복 틱마다 울려야 함).
+  백스페이스만 예외로 `deleteBackward()` 안에 남아 있다(자동 반복 틱마다 울려야 함). **소리는 처음 누를 때 한 번만**(사용자 결정 2027-01-02) — 반복은 `triggerRepeatFeedback()`(햅틱만).
   **레이어 전환 키(한/영 · 123/한글 · #+=/123)는 탭 햅틱 대신 레이어 전환 햅틱** (이슈 #41, 설정 "레이어 전환" —
   끄면 그 키는 진동 없음, 클릭 사운드는 그대로): `FunctionKeyView(pressFeedback: .layerSwitch)` → 환경 값
   `layerSwitchPressFeedback` → `viewModel.layerSwitchPressFeedback()` → 델리게이트 `triggerLayerSwitchFeedback()`.

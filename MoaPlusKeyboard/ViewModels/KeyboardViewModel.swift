@@ -1072,7 +1072,8 @@ class KeyboardViewModel: ObservableObject {
         gestureStartPoint = nil
     }
 
-    func deleteBackward() {
+    /// `isRepeat`: 꾹 누르는 동안의 자동 반복 — 진동만 울리고 소리는 내지 않는다 (사용자 결정 2027-01-02).
+    func deleteBackward(isRepeat: Bool = false) {
         cancelAutoSpace()
         autoSpaceJustInserted = false
         // 백스페이스 뒤에는 직접 스페이스·엔터를 치거나 추천을 골라 다음 단어로 넘어갈 때까지 저절로 띄지 않는다.
@@ -1088,7 +1089,7 @@ class KeyboardViewModel: ObservableObject {
         // first so backspace acts at the current caret, not on stale state.
         freezeComposerIfCaretMoved()
         if abbreviationEngine.processBackspace() {
-            keyPressFeedback(.delete)
+            backspaceFeedback(isRepeat: isRepeat)
             return
         }
         let action = composer.deleteBackward(
@@ -1098,7 +1099,7 @@ class KeyboardViewModel: ObservableObject {
         } else {
             handleComposerAction(action)
         }
-        keyPressFeedback(.delete)
+        backspaceFeedback(isRepeat: isRepeat)
         scheduleAutoCapitalizationRefresh()
     }
 
@@ -2586,6 +2587,13 @@ class KeyboardViewModel: ObservableObject {
         delegate?.triggerKeyFeedback(key)
     }
 
+    /// 소리는 처음 누를 때 한 번만 — 반복(0.05~0.12초)마다 내면 0.11초짜리 타건음이 겹쳐 찢어지게 들린다 (제보 2027-01-02).
+    private func backspaceFeedback(isRepeat: Bool) {
+        guard isRepeat else { return keyPressFeedback(.delete) }
+        if previewMode { return }
+        delegate?.triggerRepeatFeedback()
+    }
+
     /// 레이어 전환 키(한/영 · 123/한글 · 심볼 페이지 #+=/123)를 **누르는 순간**의 피드백 (이슈 #41).
     /// 이 키들은 탭 햅틱 **대신** 레이어 전환 햅틱을 낸다(설정 "레이어 전환" — 꺼져 있으면 진동
     /// 없음). 기능행 키가 환경 값 `layerSwitchPressFeedback` 으로 부른다 — `keyPressFeedback()` 과
@@ -2608,7 +2616,7 @@ class KeyboardViewModel: ObservableObject {
             self.backspaceRepeatTimer = self.makeTimer(interval: repeatInterval, repeats: true) { [weak self] _ in
                 guard let self, self.isBackspacePressing else { return }
                 self.backspaceDeleteCount += 1
-                self.deleteBackward()
+                self.deleteBackward(isRepeat: true)
             }
 
             // Phase 2: switch to word-level delete (if enabled)
@@ -2679,6 +2687,8 @@ protocol KeyboardViewModelDelegate: AnyObject {
     /// 키를 누른 순간의 탭 피드백(탭 햅틱 + 클릭 사운드).
     func triggerHapticFeedback()
     func triggerKeyFeedback(_ key: ClickKey)
+    /// 백스페이스 자동 반복 — 탭 햅틱만, 소리 없음.
+    func triggerRepeatFeedback()
     /// 레이어 전환 키를 누른 순간 — 탭 햅틱 대신 레이어 전환 햅틱 + 클릭 사운드 (이슈 #41).
     /// 프로토콜 요구사항으로 둬야 컨트롤러 구현이 동적으로 불린다(확장 기본값만 있으면 정적 디스패치로
     /// 기본값이 불린다). 기본값은 아무것도 하지 않는다 — 테스트 스텁·호스트 앱 미리보기용.
@@ -2722,6 +2732,7 @@ protocol KeyboardViewModelDelegate: AnyObject {
 extension KeyboardViewModelDelegate {
     func hostAllowsLearning() -> Bool { true }
     func triggerKeyFeedback(_ key: ClickKey) { triggerHapticFeedback() }
+    func triggerRepeatFeedback() {}
     func hostHasSelection() -> Bool { false }
     func hideKeyboard() {}
     func triggerLayerSwitchFeedback() {}

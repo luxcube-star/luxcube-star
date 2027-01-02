@@ -637,6 +637,11 @@ extension KeyboardViewController: KeyboardViewModelDelegate {
         playClickSoundIfEnabled(key)
     }
 
+    func triggerRepeatFeedback() {
+        EarlyTouchDiagnostics.hapticRequested()
+        HapticManager.shared.playTap()
+    }
+
     /// 레이어 전환 키: 햅틱만 레이어 전환 쪽으로 바꾸고 클릭 사운드는 다른 키와 같다 (이슈 #41).
     func triggerLayerSwitchFeedback() {
         EarlyTouchDiagnostics.hapticRequested()

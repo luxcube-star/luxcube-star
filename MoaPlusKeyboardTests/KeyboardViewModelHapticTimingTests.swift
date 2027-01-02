@@ -82,6 +82,15 @@ final class KeyboardViewModelHapticTimingTests: XCTestCase {
         viewModel.endBackspacePress()
     }
 
+    /// 꾹 누르면 진동은 지울 때마다, 소리는 처음 한 번만 (사용자 결정 2027-01-02).
+    func testBackspaceHold_soundsOnceButKeepsBuzzing() {
+        viewModel.beginBackspacePress()
+        RunLoop.main.run(until: Date().addingTimeInterval(1))
+        viewModel.endBackspacePress()
+        XCTAssertEqual(delegate.keys, [.delete], "소리는 한 번만")
+        XCTAssertGreaterThan(delegate.repeatCount, 1, "반복 진동은 남아야 한다")
+    }
+
     /// 스페이스·엔터 같은 기능행 키는 뷰가 누름 시점에 `keyPressFeedback()` 을 부르고,
     /// 입력 메서드 자체는 더 이상 울리지 않는다. 뷰 없이 입력 메서드만 호출해 확인한다.
     /// 레이어 전환 메서드도 마찬가지 — 레이어 전환 햅틱은 누름 시점의 `layerSwitchPressFeedback()` 만 낸다.
@@ -174,6 +183,8 @@ private final class HapticCountingDelegate: KeyboardViewModelDelegate {
     private(set) var keys: [ClickKey] = []
     func triggerKeyFeedback(_ key: ClickKey) { keys.append(key); triggerHapticFeedback() }
     func triggerHapticFeedback() { hapticCount += 1 }
+    private(set) var repeatCount = 0
+    func triggerRepeatFeedback() { repeatCount += 1 }
     func triggerLayerSwitchFeedback() { layerSwitchCount += 1 }
     func triggerLongPressFeedback() { longPressCount += 1 }
     func moveCursor(by offset: Int) {}
