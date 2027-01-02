@@ -67,6 +67,21 @@ final class KeyboardViewModelCursorTests: XCTestCase {
         XCTAssertEqual(host.text, "")
     }
 
+    /// 지우다 문단 맨 앞에 닿으면 앱 알림 때 앞뒤 글이 비어 와 조합이 초기화된다 — 그래도 누르고 있으면 계속 지운다 (제보 2027-01-02).
+    func testHoldBackspace_survivesComposerReset() {
+        let host = ParagraphHost("가나 다라\n\n마바 사아\n자차", caret: 15)
+        viewModel.delegate = host
+        viewModel.beginBackspacePress()
+        viewModel.resetComposer()
+        let held = host.text.count
+        RunLoop.main.run(until: Date().addingTimeInterval(1.2))
+        XCTAssertLessThan(host.text.count, held, "누르고 있는데 지우기가 멈췄다")
+        viewModel.endBackspacePress()
+        let released = host.text
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        XCTAssertEqual(host.text, released, "손을 뗐는데 계속 지운다")
+    }
+
     // MARK: - External cursor move (user tapped elsewhere in the text field)
 
     /// When the user moves the caret by tapping directly in the host text

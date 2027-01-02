@@ -553,6 +553,8 @@ class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedback {
         if textDocumentProxy.documentContextBeforeInput == nil &&
            textDocumentProxy.documentContextAfterInput == nil {
             viewModel.resetComposer()
+            // 앞뒤 글이 비어도 문단 맨 앞일 수 있다. 정말 빈 입력란일 때만 꾹 눌러 지우기를 멈춘다.
+            if !textDocumentProxy.hasText { viewModel.endBackspacePress() }
         }
         // Clear on the NEXT runloop tick: the selectionDidChange caused by
         // this same edit fires synchronously before we return here, so the

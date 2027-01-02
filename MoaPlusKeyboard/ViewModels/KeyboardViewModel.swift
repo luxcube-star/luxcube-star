@@ -2289,7 +2289,7 @@ class KeyboardViewModel: ObservableObject {
     func resetComposer() {
         // Reset composer state when text field changes externally
         // (e.g., when user sends a message and the app clears the field)
-        stopBackspaceRepeat()
+        // 꾹 눌러 지우기는 여기서 끄지 않는다 — 지우다 문단 맨 앞에 닿아도 앞뒤 글이 비어 와 이리로 온다 (제보 2027-01-02).
         lastComposingText = ""
         composer.reset()
     }
