@@ -156,8 +156,11 @@ CI 는 유닛 → UI 순서로 분리해 이 문제를 피한다. 로컬에서 �
 임시 테스트는 커밋하지 않고, 끝나면 시뮬레이터를 erase. 실기기 고유값(안전영역·호스트별 신호)은 여전히 실기기 리포트로
 
 CI: `.github/workflows/ci.yml`이 main 브랜치 push/PR/수동 트리거 시 GitHub Hosted Runner(`macos-15`)에서 위 명령을 자동 실행한다. 시뮬레이터는 iPhone 17 Pro → 17 → 16 Pro → 16 순서로 폴백 선택한다.
-CI(모아+ 추천): `.github/workflows/build-ipa.yml` 이 `claude/**` 브랜치 push 마다 `macos-15` 러너에서 ① 서명 없이 archive → ad-hoc 서명으로 App Group entitlements 주입·검사 → IPA 아티팩트 `MoaPlusRecommend-ipa`(30일 보관) ② 유닛 테스트(결과 7일 보관)를 돌린다. AltServer 설치용 — 설치할 IPA 는 이것으로만 만든다.
-**고침 절차 (사용자 결정 2027-01-02 「11」 — 맥미니에 Xcode 27.3 이 깔림)**: 고침 → 맥미니에서 빌드 · 유닛 테스트 · (화면이 바뀌면) 가상 기기 확인 → push 허락 → GitHub Actions 로 IPA.
+CI(모아+ 추천): `.github/workflows/build-ipa.yml` 이 `claude/**` 브랜치 push 마다 `macos-15` 러너에서 ① 서명 없이 archive → ad-hoc 서명으로 App Group entitlements 주입·검사 → IPA 아티팩트 `MoaPlusRecommend-ipa`(30일 보관) ② 유닛 테스트(결과 7일 보관)를 돌린다. 예비용 — 설치할 IPA 는 맥미니에서 만든다(아래 고침 절차).
+**고침 절차 (사용자 결정 2027-01-02 「11」 — 맥미니에 Xcode 27.3 이 깔림)**: 고침 → 맥미니에서 빌드 · 유닛 테스트 · (화면이 바뀌면) 가상 기기 확인 → 커밋 → 맥미니에서 IPA → iCloud 두 곳 → (사용자가 써 본 뒤) push 허락.
+  **설치용 IPA 는 맥미니에서 만든다 (사용자 결정 2027-01-02 「11」, 둘째 번)**: `scripts/build_ipa.sh <저장소 밖 폴더>`(42초). GitHub 빌드는 예비 — 기다리지 않는다.
+  `build-ipa.yml` 과 같은 일을 하므로 포장 방법을 고치면 둘 다 고칠 것. 견줘 봄(915346d ↔ GitHub 2bbd6fc): 권한 · Bundle ID · 판 번호 · 파일 목록 같음,
+  **SDK 만 다름** — GitHub iOS 26.2(Xcode 17C529) · 맥미니 iOS 27.3. 모양 · 동작이 판 사이에 달라지면 이것도 까닭 후보로 볼 것.
   `xcode-select` 는 Command Line Tools 그대로 두고 명령마다 `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` 를 붙인다. 가상 기기는 iOS 27.3 의 `iPhone 17`,
   `-derivedDataPath` 는 저장소 밖 임시 폴더, 병렬 테스트는 끈다. 목록이 `runtime profile not found` 로 비면 `xcrun simctl runtime scan-and-mount`(다시 받지 말 것 — 연결만 풀린 것).
   끝나면 쓴 기기만 `simctl shutdown <UDID>` — 다른 창이 가상 기기를 쓸 수 있어 `shutdown all` · `erase all` 금지.
