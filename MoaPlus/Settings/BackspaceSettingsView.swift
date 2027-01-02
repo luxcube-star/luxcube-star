@@ -56,7 +56,7 @@ struct BackspaceSettingsView: View {
                 Text("단어 단위 삭제")
             } footer: {
                 if settings.wordDeleteEnabled {
-                    Text("백스페이스를 \(settings.wordDeleteDelay, specifier: "%.1f")초 이상 누르면 공백 단위로 빠르게 삭제합니다. 그 전까지는 \(unitPhrase) 삭제합니다.")
+                    Text("백스페이스를 \(settings.wordDeleteDelay, specifier: "%.1f")초 이상 누르면 한 글자씩 더 빠르게 삭제합니다. 그 전까지는 \(unitPhrase) 삭제합니다.")
                 } else {
                     Text("백스페이스를 길게 눌러도 \(unitPhrase) 삭제합니다.")
                 }

@@ -460,7 +460,8 @@ Row 3: ⇧ z x c v b n m ⌫        (9키, shift+letter+backspace)
 - Space 드래그 auto-repeat: 손가락이 바 폭의 **양끝 15%**(`edgeZoneFraction`, `value.location.x` 기준 — 절대 pt 아님, 작은 폰 대응) 구역에 들어가면 `SpaceCursorRepeater`(Timer, `[weak self]`+`RunLoop.common`) 가 그 방향으로 연속 이동. 가속 램프는 `KeyboardSettings.cursorRepeatSpeed`(0/1/2)→`cursorRepeatInterval`
 - **스페이스 위아래 끌기(줄 이동)는 없앰 (사용자 결정 2027-01-02)** — 2027-01-01 에 넣었다가 실기기에서 두 번 고쳐도 제대로 안 됐다. iOS 익스텐션에는 줄 이동 API 도, 입력란 폭 · 접힌 자리를
   읽는 길도 없고(글자 수 이동만), 앞뒤 글은 문장 두엇까지만 온다 — 좁은 채팅 입력란에서는 어림이 크게 틀린다. 사용자가 다시 청하지 않으면 되살리지 말 것. 코드는 커밋 03af79e 에 있다
-- **단어 지우기(꾹 누르기 2단계)**: 앞 글이 비어 와도 멈추지 말고 한 글자 지울 것 — 문단 맨 앞이면 앱이 앞 글을 비워 준다 (`testDeleteWord_continuesAcrossParagraphs`)
+- **꾹 누르기 2단계(설정 「단어 단위 삭제」)**: 한 글자씩 0.03초(`startFastDelete`) — **한 틱에 여러 글자를 지우지 말 것.** 실기기 리포트 「꾹 지우기」(2027-01-02)에서
+  한 글자씩은 90번 모두 지워지고, 낱말을 한꺼번에 지운 번부터 글이 그대로였다(앱이 되돌리는 까닭은 모름). 글이 줄지 않으면 그 누름 동안 1단계 간격으로 물러선다 (`testHoldBackspace_hostRejectingBursts_keepsDeleting`)
   **`resetComposer()` 에서 지우기 반복을 끄지 말 것** (제보 2027-01-02): `textDidChange` 는 문단을 넘어 지우는 순간마다 오고, 그때 앞뒤 글이 아직 비어 읽히면 「입력란이 비워짐」으로 잘못 봐
   반복이 꺼졌다. **`textDidChange` 에서 어떤 조건으로도 반복을 끄지 말 것** — `hasText` 로 가르려던 첫 고침(5867ea3)은 헛것이었다:
   iOS 의 `hasText` 는 앞 · 뒤 · 고른 글이 모두 비었는지를 뒤집은 값(`TIDocumentState.documentIsEmpty`, iOS 27.3 확인)이라 문단 맨 앞에서도 false 다.

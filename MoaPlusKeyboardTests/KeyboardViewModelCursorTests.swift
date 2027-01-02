@@ -60,14 +60,6 @@ final class KeyboardViewModelCursorTests: XCTestCase {
 
     // MARK: - 꾹 눌러 단어 지우기
 
-    /// 문단 맨 앞에서 앱이 앞 글을 비워 줘도 멈추지 않고 끝까지 지운다 (제보 2027-01-01).
-    func testDeleteWord_continuesAcrossParagraphs() {
-        let host = ParagraphHost("가나 다라\n\n마바 사아\n자차", caret: 15)
-        viewModel.delegate = host
-        for _ in 0..<12 { viewModel.deleteWord() }
-        XCTAssertEqual(host.text, "")
-    }
-
     /// 지우다 문단 맨 앞에 닿으면 앱 알림 때 앞뒤 글이 비어 와 조합이 초기화된다 — 그래도 누르고 있으면 계속 지운다 (제보 2027-01-02).
     func testHoldBackspace_survivesComposerReset() {
         let host = ParagraphHost("가나 다라\n\n마바 사아\n자차", caret: 15)
@@ -96,7 +88,7 @@ final class KeyboardViewModelCursorTests: XCTestCase {
         BackspaceHoldDiagnostics.emptyContextNotified()
         clock = 13
         BackspaceHoldDiagnostics.ended(.keyboardReset)
-        XCTAssertTrue(written.contains("3.0초 글자 5 · 낱말 0 · 앞 글 빔 3 · 그대로 2(잇달아 2, 끝 2) · 빈 알림 1 · 끝 키보드 정리"), written)
+        XCTAssertTrue(written.contains("3.0초 글자 5 · 빠르게 0 · 앞 글 빔 3 · 그대로 2(잇달아 2, 끝 2) · 빈 알림 1 · 끝 키보드 정리"), written)
         XCTAssertFalse(written.contains("가"), "친 글자가 들어갔다")
     }
 
@@ -121,6 +113,29 @@ final class KeyboardViewModelCursorTests: XCTestCase {
             }
             controller.viewModel.endBackspacePress()
             XCTAssertEqual(controller.proxy.text, "", "문단 경계에서 멈췄다 (낱말 지우기 \(wordDelete))")
+        }
+    }
+
+    /// 여러 글자를 한꺼번에 지우면 글을 되돌려 놓는 앱에서도 끝까지 지운다 — 실기기 기록(2027-01-02): 한 글자씩은 매번 지워지고
+    /// 낱말 단계의 한꺼번에 지우기만 글이 그대로였다. 너무 잦은 것도 되돌리는 앱이면 느린 간격으로 물러선다.
+    func testHoldBackspace_hostRejectingBursts_keepsDeleting() {
+        let settings = KeyboardSettings.shared
+        let (enabled, delay) = (settings.wordDeleteEnabled, settings.wordDeleteDelay)
+        defer { settings.wordDeleteEnabled = enabled; settings.wordDeleteDelay = delay }
+        settings.wordDeleteEnabled = true
+        settings.wordDeleteDelay = 0.3
+        for gap in [0.005, 0.04] {
+            let controller = ParagraphProxyController()
+            controller.viewModel.delegate = controller
+            controller.proxy.text = "가나 다라 마바 사아 자차 카타 파하\n가나 다라"
+            controller.proxy.minimumGap = gap
+            controller.viewModel.beginBackspacePress()
+            let end = Date().addingTimeInterval(5)
+            while !controller.proxy.text.isEmpty, Date() < end {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            }
+            controller.viewModel.endBackspacePress()
+            XCTAssertEqual(controller.proxy.text, "", "글이 그대로인 채 멈췄다 (간격 \(gap))")
         }
     }
 
@@ -254,7 +269,21 @@ private final class ParagraphProxy: NSObject, UITextDocumentProxy {
     let documentIdentifier = UUID()
     var hasText: Bool { documentContextBeforeInput != nil }
     func insertText(_ new: String) { text += new; onChange() }
-    func deleteBackward() { if !text.isEmpty { text.removeLast() }; onChange() }
+    /// 이 간격보다 잦게 지우면 그 묶음을 통째로 되돌린다.
+    var minimumGap: TimeInterval = 0
+    private var lastDelete: TimeInterval = 0
+    private var beforeBurst = ""
+    func deleteBackward() {
+        let now = ProcessInfo.processInfo.systemUptime
+        defer { lastDelete = now }
+        if now - lastDelete < minimumGap {
+            text = beforeBurst
+        } else {
+            beforeBurst = text
+            if !text.isEmpty { text.removeLast() }
+        }
+        onChange()
+    }
     func adjustTextPosition(byCharacterOffset offset: Int) {}
     func setMarkedText(_ markedText: String, selectedRange: NSRange) {}
     func unmarkText() {}

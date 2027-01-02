@@ -530,6 +530,7 @@ enum BackspaceHoldDiagnostics {
         var same = 0, sameRun = 0, sameRunMax = 0
         var lastBefore: String?
         var endOverride: String?
+        var slowed = false
     }
 
     static var isRecording: () -> Bool = { EarlyTouchDiagnostics.isRecording }
@@ -564,6 +565,8 @@ enum BackspaceHoldDiagnostics {
 
     /// 앱의 「글 바뀜」 알림 때 앞뒤 글이 모두 비어 옴.
     static func emptyContextNotified() { hold?.emptyNotified += 1 }
+    /// 2단계에서 글이 줄지 않아 1단계 간격으로 물러섬.
+    static func slowedDown() { hold?.slowed = true }
     /// 누른 채 지우기 키가 화면에서 사라짐.
     static func keyDisappeared() { hold?.endOverride = "키 사라짐" }
     /// 손은 뗐는데 SwiftUI 가 처리하지 않아 뒤늦게 정리.
@@ -575,7 +578,7 @@ enum BackspaceHoldDiagnostics {
         let seconds = uptime() - h.start
         guard seconds >= 1 else { return }
         recent.append("\(formatter.string(from: Date())) " + String(format: "%.1f초", seconds)
-            + " 글자 \(h.chars) · 낱말 \(h.words) · 앞 글 빔 \(h.empty) · 그대로 \(h.same)(잇달아 \(h.sameRunMax), 끝 \(h.sameRun))"
+            + " 글자 \(h.chars) · 빠르게 \(h.words)\(h.slowed ? "(느리게 물러섬)" : "") · 앞 글 빔 \(h.empty) · 그대로 \(h.same)(잇달아 \(h.sameRunMax), 끝 \(h.sameRun))"
             + " · 빈 알림 \(h.emptyNotified) · 끝 \(h.endOverride ?? cause.rawValue)")
         if recent.count > 5 { recent.removeFirst() }
         dirty = true

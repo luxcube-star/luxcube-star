@@ -257,7 +257,10 @@ enum KeyboardMetrics {
     }
 
     // Backspace timing
-    static let wordDeleteRepeatInterval: TimeInterval = 0.12
+    /// 한 글자씩 — 예전 「0.12초에 낱말 하나」와 비슷한 빠르기.
+    static let fastDeleteInterval: TimeInterval = 0.03
+    /// 빠르게 지워도 글이 줄지 않을 때 물러설 간격의 아래 한도 (실기기에서 매번 지워진 1단계 「빠르게」).
+    static let fastDeleteFallbackInterval: TimeInterval = 0.05
 
     // Gesture thresholds
     static let gestureThreshold: CGFloat = 20        // Minimum distance to register direction

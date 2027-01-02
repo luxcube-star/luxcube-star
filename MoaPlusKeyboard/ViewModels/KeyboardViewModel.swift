@@ -2621,43 +2621,38 @@ class KeyboardViewModel: ObservableObject {
                 self.deleteBackward(isRepeat: true)
             }
 
-            // Phase 2: switch to word-level delete (if enabled)
+            // Phase 2: 더 빠른 한 글자씩 지우기 (if enabled)
             if KeyboardSettings.shared.wordDeleteEnabled {
                 let accelDelay = KeyboardSettings.shared.wordDeleteDelay
                 self.backspaceAccelTimer?.invalidate()
                 self.backspaceAccelTimer = self.makeTimer(interval: accelDelay, repeats: false) { [weak self] _ in
                     guard let self, self.isBackspacePressing else { return }
                     self.backspaceRepeatTimer?.invalidate()
-                    self.backspaceRepeatTimer = self.makeTimer(interval: KeyboardMetrics.wordDeleteRepeatInterval, repeats: true) { [weak self] _ in
-                        guard let self, self.isBackspacePressing else { return }
-                        BackspaceHoldDiagnostics.tick(before: self.delegate?.textBeforeCursor(), word: true)
-                        self.deleteWord()
-                    }
+                    self.startFastDelete(interval: KeyboardMetrics.fastDeleteInterval)
                 }
             }
         }
     }
 
-    /// Delete one word (characters until previous space or line break)
-    func deleteWord() {
-        let before = delegate?.textBeforeCursor() ?? ""
-        noteHabitDeletion()
-        // 문장 · 문단 맨 앞에서는 앱이 앞 글을 비워 준다 — 글의 처음이 아니다. 한 글자(줄바꿈 등)를 지우면
-        // 그 앞 글이 다시 온다. 여기서 그냥 돌아가면 꾹 눌러 지우기가 문단마다 멈춘다 (제보 2027-01-01).
-        if before.isEmpty {
-            delegate?.deleteBackward()
-            return
-        }
-
-        // Find the last word boundary (space, newline, or punctuation)
-        let trimmed = before.hasSuffix(" ") ? String(before.dropLast()) : before
-        if let lastSpace = trimmed.lastIndex(where: { $0 == " " || $0 == "\n" }) {
-            let charsToDelete = trimmed.distance(from: lastSpace, to: trimmed.endIndex)
-            let total = before.count - (before.count - charsToDelete - (before.hasSuffix(" ") ? 1 : 0))
-            for _ in 0..<max(total, 1) { delegate?.deleteBackward() }
-        } else {
-            // No space found — delete entire remaining text
-            for _ in 0..<before.count { delegate?.deleteBackward() }
+    /// 꾹 누르기 2단계 — 한 글자씩 더 빠르게. 낱말을 한꺼번에(한 틱에 여러 번) 지우지 않는다: 실기기에서 그렇게 보낸 지우기는
+    /// 글이 그대로 남아 멈춘 듯 보였다 (리포트 「꾹 지우기」 2027-01-02 — 1단계는 90번 모두 지워짐).
+    /// 그래도 글이 줄지 않으면(앱이 되돌려 놓음) 이번 누름 동안 잘 되던 1단계 간격으로 물러선다.
+    private func startFastDelete(interval: TimeInterval) {
+        var last = ""
+        backspaceRepeatTimer?.invalidate()
+        backspaceRepeatTimer = makeTimer(interval: interval, repeats: true) { [weak self] _ in
+            guard let self, self.isBackspacePressing else { return }
+            let before = self.delegate?.textBeforeCursor() ?? ""
+            BackspaceHoldDiagnostics.tick(before: before, word: true)
+            let slower = max(KeyboardSettings.shared.backspaceRepeatInterval, KeyboardMetrics.fastDeleteFallbackInterval)
+            if interval < slower, !last.isEmpty, before.hasPrefix(last) {
+                BackspaceHoldDiagnostics.slowedDown()
+                self.startFastDelete(interval: slower)
+                return
+            }
+            last = before
+            self.noteHabitDeletion()
+            self.delegate?.deleteBackward()
         }
     }
 
