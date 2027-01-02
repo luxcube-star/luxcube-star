@@ -228,7 +228,7 @@ enum SettingsCatalog {
             title: "스페이스 드래그 커서 이동",
             icon: "arrow.left.arrow.right",
             destination: .inputBehavior,
-            keywords: ["커서", "스페이스", "드래그", "이동", "연속", "위아래", "상하", "줄", "한 줄 글자 수"]
+            keywords: ["커서", "스페이스", "드래그", "이동", "연속"]
         ),
         SettingsEntry(
             title: "누를 때 모음 구역 보기",

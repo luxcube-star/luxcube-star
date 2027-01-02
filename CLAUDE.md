@@ -296,7 +296,7 @@ CI(모아+ 추천): `.github/workflows/build-ipa.yml` 이 `claude/**` 브랜치 
 - **ASMR 타건음 · 겹받침 교정 (원모아 v2.4.1 · main 677a3c4 합침 2027-01-01)**: 누름 피드백은 키 종류(`ClickKey` .key/.space/.delete/.return)를 함께 넘긴다 —
   컨트롤러 `triggerKeyFeedback(_:)` 하나가 햅틱 · 소리 · `EarlyTouchDiagnostics.hapticRequested()` 를 맡는다(새모아 진단 줄을 빼지 말 것). 엔터 키를 새로 그리는 곳은 `clickKey: .return`.
   음원은 `resources/MoaKey_ASMR_SoundPack/` 폴더째 앱 · 키보드 두 타깃에 들어간다. 겹받침 교정은 글자를 끝낸 입력만 `commitCurrent(fixingTypo: true)` — 저절로 띄기도 `inputSpace()` 를 거쳐 같이 고친다.
-  커서 이동(좌우 · 위아래) · 추천 고르기는 `false` 그대로
+  커서 이동 · 추천 고르기는 `false` 그대로
 - **전체 접근 허용(Full Access)이 꺼지면 햅틱만이 아니라 App Group 자체가 막힌다.** Apple
   Extensibility Guide Table 8-1: open access OFF = "No shared container with containing app".
   즉 꺼진 사용자는 앱에서 바꾼 설정이 키보드에 **전혀** 전달되지 않는다 (리뷰 "테마 미적용",
@@ -454,19 +454,9 @@ Row 3: ⇧ z x c v b n m ⌫        (9키, shift+letter+backspace)
   끝나면 공백을 넣는다(`SpaceKeyTrace.swiftUIEnded` — 예전엔 8~12pt 에서 공백도 커서 이동도 없었다). 개발자 리포트 「스페이스」 줄(`SpaceKeyDiagnostics`, EarlyTouch.swift)은
   손가락 · 펜슬 · 기타를 **따로**(`UITouch.type` 을 조기 터치가 `onPressTouch` 로 넘김) 공백 · 미끄러짐 살림 · 커서 이동 · 사라짐(뗀 뒤 0.3초에도 SwiftUI 가 안 와
   공백 없이 정리 — 그중 늦게 들어감) · 누름 시작 못 받음 · 뗌→SwiftUI 뗌 처리 시간을 센다. 사라짐에 공백을 넣는 고침은 이 숫자를 본 뒤 정한다(늦게 오면 두 번 들어갈 수 있음)
-- Space 드래그 auto-repeat: 손가락이 바 폭의 **양끝 15%**(`edgeZoneFraction`, `value.location.x` 기준 — 절대 pt 아님, 작은 폰 대응) 구역에 들어가면 `SpaceCursorRepeater`(Timer, `[weak self]`+`RunLoop.common`) 가 그 방향으로 연속 이동. 가속 램프는 `KeyboardSettings.cursorRepeatSpeed`(0/1/2)→`cursorRepeatInterval`. 위아래는 다음 줄
-- **스페이스 위아래 끌기 = 줄 이동 (새모아 2027-01-01 사용자 요청)**: iOS 익스텐션에는 줄 이동 API 가 없다(`adjustTextPosition(byCharacterOffset:)` = 글자 수만). `CursorLineMap`(Engine/)이
-  커서 앞뒤 글(1,500자씩)을 줄로 나눠 글자 수를 셈한다 — 줄바꿈은 정확, 화면 폭으로 접힌 줄은 **어림**(접힌 자리를 읽는 API 가 없음): 본문 글꼴 + 폭(`cursorLineCharacters` 0 = 키보드 폭 − 40pt 짐작,
-  그 밖 = 한글 그 글자 수)으로 CoreText 줄 나누기. 칸은 가로 자리(pt)로 맞춤. 축은 `SpaceVerticalCursorDrag.axis` 가 처음 문턱(좌우 8pt · 위아래 20pt)을 넘은 쪽으로 정하되 **고정하지 않는다**(아래 2027-01-02),
-  20pt 에 한 줄. 옮긴 뒤 앞뒤 글이 늦게 바뀔 수 있어 0.08초 간격(밀린 줄은 한 번에). 짧은 줄을 지나도 칸을 기억. 옮길 줄이 없으면 40pt 넘게 끈 것만 공백을 안 넣음(그 아래는 미끄러짐).
-  앱마다 주는 앞뒤 글 길이가 달라 리포트 「스페이스」 줄 끝에 「위아래 줄 이동 a · 옮길 줄 없음 b」 를 센다. (`KeyboardViewModelCursorTests` · `CursorLineMapTests`)
-  **커서를 가는 쪽으로 한 줄 안에서만 움직인다 (실기기 제보 2027-01-02 「바로 위가 아니라 훨씬 앞으로 감」)** — 앱은 앞 글을 「앞 문장 + 지금 문장」, 뒤 글을 지금 문장까지만 준다
-  (가상 아이폰 iOS 27.3 `UITextView` 실측, 줄바꿈은 안 줌). 접힌 자리를 세려고 커서를 문단 · 글 처음까지 보내 읽고 돌아오지 말 것 — 그 왕복이 화면에 그대로 보인다(600 → 0 → 571).
-  `CursorLineMover`: 문단 처음을 알면(`looksWhole` = 앞 글이 한 문장 이하 · 이미 읽음 · `ParagraphMemory` = 이 키보드로 친 문단, 메모리에만) CoreText 로 똑같이 접고, 모르면 한 줄에 차는
-  평균 폭만큼 옮긴다. 읽던 중 다른 입력이 오면 `cancelAutoSpace` → `cancelLineMove()` 가 되돌린다. 마지막 줄에서 아래 = 글 끝, 첫 줄에서 위 = 글 처음(두 줄 몫 넘게 끌었을 때만).
-  **한 번 누른 채 좌우 · 위아래 자유 (사용자 결정 2027-01-02 21)** — `SpaceCursorTracker` 가 글자 12pt · 줄 20pt 걸음으로 나누고 걸음마다 다른 축으로 샌 조금(6 · 4pt)을 버린다.
-  새 끌기마다 `moveCursor(lines: 0, startsNewDrag: true)` 를 먼저 부르고, 끄는 중 좌우는 `CursorLineMover.shift` 로 얹는다. 양끝 연속 이동은 좌우로 한 글자라도 옮긴 뒤 · 바 가까이에서만.
-  한계: 입력란 폭을 모른다 — 채팅 앱처럼 좁은 칸에서는 접힌 줄이 어긋난다(260pt 칸에서 위로 한 줄 = 한 줄 반쯤). 「한 줄 글자 수 직접 정하기」로만 맞춤 (`testMoveCursorLines_longText_neverFliesPastTarget`)
+- Space 드래그 auto-repeat: 손가락이 바 폭의 **양끝 15%**(`edgeZoneFraction`, `value.location.x` 기준 — 절대 pt 아님, 작은 폰 대응) 구역에 들어가면 `SpaceCursorRepeater`(Timer, `[weak self]`+`RunLoop.common`) 가 그 방향으로 연속 이동. 가속 램프는 `KeyboardSettings.cursorRepeatSpeed`(0/1/2)→`cursorRepeatInterval`
+- **스페이스 위아래 끌기(줄 이동)는 없앰 (사용자 결정 2027-01-02)** — 2027-01-01 에 넣었다가 실기기에서 두 번 고쳐도 제대로 안 됐다. iOS 익스텐션에는 줄 이동 API 도, 입력란 폭 · 접힌 자리를
+  읽는 길도 없고(글자 수 이동만), 앞뒤 글은 문장 두엇까지만 온다 — 좁은 채팅 입력란에서는 어림이 크게 틀린다. 사용자가 다시 청하지 않으면 되살리지 말 것. 코드는 커밋 03af79e 에 있다
 - **단어 지우기(꾹 누르기 2단계)**: 앞 글이 비어 와도 멈추지 말고 한 글자 지울 것 — 문단 맨 앞이면 앱이 앞 글을 비워 준다 (`testDeleteWord_continuesAcrossParagraphs`)
 - 심볼 모드 전용 행: `[한글/ABC] [한/영] [#+= / 123] [space] [⏎]` — 페이지 토글이 **스페이스 왼쪽**(구 슬롯 B 위치), 긋기 펑크 대신 렌더
 
@@ -669,7 +659,6 @@ KeyboardSettings (싱글톤, App Group UserDefaults, ObservableObject)
 ├── consonantDiagonalDerivationEnabled: Bool (자음 대각선 진입 파생, 기본 OFF=순정 모아키)
 ├── cursorMoveBySpaceDragEnabled: Bool      (Space 드래그 커서 이동, 기본 ON)
 ├── cursorRepeatSpeed: Int                  (Space 드래그 양끝 연속 이동 속도, 0/1/2 기본 1)
-├── cursorLineCharacters: Int               (Space 위아래 끌기 접힌 줄 어림용 한 줄 한글 글자 수 8~80, 기본 0 = 자동)
 ├── autoBracketEnabled: Bool
 ├── returnToLettersAfterBracket: Bool       (기호 자판에서 괄호 탭 → 글자 자판, 기본 OFF. 탭 처리 중이라 toggleSymbolMode 를
 │                                             부르지 않는다 — supersedeHeldGridKey 가 떼는 키를 한 번 더 확정함)

@@ -619,19 +619,6 @@ enum SpaceKeyDiagnostics {
         }
     }
 
-    /// 위아래 끌기로 줄을 옮긴 횟수 · 옮길 줄(줄바꿈)이 앞뒤 글에 없던 횟수 (새모아 2027-01-01).
-    /// 앱마다 키보드에 주는 앞뒤 글의 길이가 달라 실기기에서 재려고 센다.
-    private(set) static var lineMoves = 0
-    private(set) static var lineMovesBlocked = 0
-
-    static func recordLineMove(moved: Bool) {
-        guard isRecording() else { return }
-        if since == nil { since = now() }
-        if moved { lineMoves += 1 } else { lineMovesBlocked += 1 }
-        dirty = true
-        flush()
-    }
-
     static func flush(force: Bool = false) {
         guard isRecording(), dirty else { return }
         let t = now()
@@ -655,9 +642,6 @@ enum SpaceKeyDiagnostics {
                         c.endUnder50, c.end50to150, c.end150to300, c.endOver300, c.endMaxMs)
             parts.append(p)
         }
-        if lineMoves + lineMovesBlocked > 0 {
-            parts.append("위아래 줄 이동 \(lineMoves) · 옮길 줄 없음 \(lineMovesBlocked)")
-        }
         return parts.joined(separator: " · ")
     }
 
@@ -666,8 +650,6 @@ enum SpaceKeyDiagnostics {
         isRecording = { recording }
         write = defaultWrite
         now = Date.init
-        lineMoves = 0
-        lineMovesBlocked = 0
         counts = [Counts](repeating: Counts(), count: Kind.allCases.count)
         since = nil
         lastWrite = nil

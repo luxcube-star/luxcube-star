@@ -95,18 +95,9 @@ struct InputBehaviorSettingsView: View {
                         Text("빠름").tag(2)
                     }
                     .pickerStyle(.segmented)
-                    Toggle("한 줄 글자 수 직접 정하기", isOn: Binding(
-                        get: { settings.cursorLineCharacters > 0 },
-                        set: { settings.cursorLineCharacters = $0 ? 20 : 0 }
-                    ))
-                    if settings.cursorLineCharacters > 0 {
-                        Stepper("한 줄에 한글 \(settings.cursorLineCharacters)자",
-                                value: $settings.cursorLineCharacters,
-                                in: KeyboardSettings.cursorLineCharactersRange)
-                    }
                 }
             } footer: {
-                Text("스페이스바를 길게 누른 채 드래그하면 커서가 좌우로 이동합니다. 위아래로 드래그하면 위아래 줄로 이동합니다. 화면 폭 때문에 저절로 접힌 줄은 iOS가 접힌 자리를 키보드에 알려 주지 않아 어림해서 옮깁니다. 많이 어긋나면 자주 쓰는 앱의 입력란에서 한 줄에 들어가는 한글 글자 수를 세어 직접 정해 주세요. 바 양쪽 끝(15%)까지 밀고 유지하면 그 방향으로 연속 이동하며, 속도는 위에서 조절합니다.")
+                Text("스페이스바를 길게 누른 채 드래그하면 커서가 좌우로 이동합니다. 바 양쪽 끝(15%)까지 밀고 유지하면 그 방향으로 연속 이동하며, 속도는 위에서 조절합니다.")
             }
 
             Section {

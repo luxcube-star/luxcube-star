@@ -677,8 +677,6 @@ extension KeyboardViewController: KeyboardViewModelDelegate {
         textDocumentProxy.hasText
     }
 
-    func hostScreenWidth() -> CGFloat { view.bounds.width }
-
     func hostHasSelection() -> Bool {
         !(textDocumentProxy.selectedText ?? "").isEmpty
     }
