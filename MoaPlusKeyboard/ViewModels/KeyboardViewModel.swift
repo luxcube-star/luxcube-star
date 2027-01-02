@@ -1186,7 +1186,6 @@ class KeyboardViewModel: ObservableObject {
     func moveCursor(by offset: Int) {
         typoMarkPending = false
         guard offset != 0 else { return }
-        cancelLineMove()
         autoSpaceJustInserted = false
         // Freeze any in-progress composition at its current screen position.
         // commitCurrent() clears internal state without touching the proxy.
@@ -1196,9 +1195,18 @@ class KeyboardViewModel: ObservableObject {
         // 커서가 옮겨 가면 「몇 번째 글자」 기록이 맞지 않는다.
         habitTracker.reset()
         predictionEngine.resetRecognitionTrace()
-        delegate?.moveCursor(by: offset)
+        // 같은 끌기에서 위아래로 옮기던 중이면 그 셈에 얹는다.
+        if lineMover?.shift(by: offset) != true {
+            cancelLineMove()
+            delegate?.moveCursor(by: offset)
+        }
+        lastCharacterMoveAt = ProcessInfo.processInfo.systemUptime
         scheduleAutoCapitalizationRefresh()
     }
+
+    /// 지금 치는 문단 (줄 이동용, 메모리에만).
+    private var paragraphMemory = ParagraphMemory()
+    private var lastCharacterMoveAt: TimeInterval = 0
 
     /// 이번 위아래 끌기 — 읽은 글과 지키려는 가로 자리를 들고 있다 (`CursorLineMover`).
     private var lineMover: CursorLineMover?
@@ -1212,9 +1220,10 @@ class KeyboardViewModel: ObservableObject {
     /// 커서를 줄 단위로 옮긴다 (스페이스바 위아래 끌기, 새모아 2027-01-01). 음수 = 위. 움직이면 `onMoved` —
     /// 앱이 글을 문장 · 문단까지만 줘서 더 읽어야 하면 조금 뒤에 불린다.
     /// 줄바꿈은 정확하고, 화면 폭으로 저절로 접힌 줄은 입력란 폭을 짐작한 어림이다 (`CursorLineMap`).
+    /// 스페이스바를 새로 끌 때마다 `lines: 0, startsNewDrag: true` 로 먼저 불러 앞 끌기에서 읽은 글을 버린다.
     func moveCursor(lines: Int, startsNewDrag: Bool, onMoved: @escaping () -> Void = {}) {
-        guard lines != 0, !previewMode else { return }
         if startsNewDrag { cancelLineMove() }
+        guard lines != 0, !previewMode else { return }
         typoMarkPending = false
         commitCurrent()
         let mover: CursorLineMover
@@ -1230,7 +1239,9 @@ class KeyboardViewModel: ObservableObject {
                 before: { [weak self] in self?.delegate?.textBeforeCursor() ?? "" },
                 after: { [weak self] in self?.delegate?.textAfterCursor() ?? "" },
                 jump: { [weak self] in self?.delegate?.moveCursor(by: $0) },
-                later: lineMoveScheduler), lineWidth: width, font: font)
+                later: lineMoveScheduler,
+                recall: { [weak self] in self?.paragraphMemory.paragraph(before: $0) }), lineWidth: width, font: font,
+                afterMove: ProcessInfo.processInfo.systemUptime - lastCharacterMoveAt < 0.15)
             lineMover = mover
         }
         mover.move(lines: lines) { [weak self] moved in
@@ -2009,6 +2020,7 @@ class KeyboardViewModel: ObservableObject {
         let rawBefore = delegate?.textBeforeCursor()
         tickGestureHabit(before: rawBefore)
         let before = rawBefore ?? ""
+        paragraphMemory.note(before: before)
 
         // 보류한 단어 뒤에 다른 글자를 쳤다(또는 문맥이 바뀌었다) — 이제 오타로 지울 일이 없으니 배운다.
         if let held = heldPrediction {

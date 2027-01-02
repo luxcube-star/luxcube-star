@@ -47,4 +47,26 @@ final class CursorLineMapTests: XCTestCase {
     func test_emoji_countsAsOneCharacter() {
         XCTAssertEqual(move("👨‍👩‍👧가\n나", "", -1, x: 1000)?.offset, -2)
     }
+
+    // MARK: - 지금 치는 문단 기억 (제보 2027-01-02)
+
+    func test_paragraphMemory_joinsTruncatedContext() {
+        var memory = ParagraphMemory()
+        let text = "오늘은 비가 왔다. 내일은 맑다고 한다. 모레는 아직 모른다. 글피에는 바람이 분다."
+        let sentences = [0, 11, 23, 35]
+        for end in 1...text.count {
+            let start = sentences.filter { $0 < end }.suffix(2).first ?? 0   // 앱은 문장 둘까지만 준다
+            memory.note(before: String(Array(text)[start..<end]))
+        }
+        let tail = String(text.suffix(20))
+        XCTAssertEqual(memory.paragraph(before: tail).map { String($0) }, text)
+        // 지우고 다시 쳐도 이어진다.
+        let kept = String(Array(text)[23...].dropLast(4))
+        for cut in 1...4 { memory.note(before: String(Array(text)[23...].dropLast(cut))) }
+        memory.note(before: kept + "멎")
+        XCTAssertEqual(memory.paragraph(before: kept + "멎")?.count, text.count - 3)
+        // 다른 글로 가면 버린다.
+        memory.note(before: "전혀 다른 글의 첫 문장이다. 이어지는 둘째 문장이 길게 온다. 그리고")
+        XCTAssertNil(memory.paragraph(before: tail))
+    }
 }

@@ -842,8 +842,34 @@ final class SpaceCursorRepeater {
     deinit { stop() }
 }
 
-/// 스페이스바 위아래 끌기 → 줄 이동 (새모아 2027-01-01). 끌기의 축은 처음 문턱을 넘은 쪽으로 정하고 뗄 때까지
-/// 바꾸지 않는다 — 좌우로 옮기다 손가락이 조금 처져도 줄이 튀지 않게.
+/// 누른 채 끄는 손가락을 글자 · 줄 걸음으로 나눈다 — 한 번 누른 채 좌우 · 위아래를 자유롭게 (사용자 결정 2027-01-02 21,
+/// 예전엔 처음 축으로 고정). 걸음마다 기준점이 따라가 같은 자리에서 떨어도 오가지 않고, 다른 축으로 조금 샌 것
+/// (걸음마다 `driftPerStep` 까지)은 버려서 곧게 끌면 곧게 간다.
+struct SpaceCursorTracker {
+    static let pointsPerCharacter: CGFloat = 12
+    static let driftPerStep = CGSize(width: 6, height: 4)
+
+    private var base: CGSize
+
+    init(at translation: CGSize) { base = translation }
+
+    mutating func update(_ translation: CGSize) -> (characters: Int, lines: Int) {
+        let characters = Int((translation.width - base.width) / Self.pointsPerCharacter)
+        let lines = Int((translation.height - base.height) / SpaceVerticalCursorDrag.pointsPerLine)
+        base.width += CGFloat(characters) * Self.pointsPerCharacter
+        base.height += CGFloat(lines) * SpaceVerticalCursorDrag.pointsPerLine
+        if characters != 0, lines == 0 {
+            base.height += Self.clamp(translation.height - base.height, Self.driftPerStep.height * CGFloat(abs(characters)))
+        } else if lines != 0, characters == 0 {
+            base.width += Self.clamp(translation.width - base.width, Self.driftPerStep.width * CGFloat(abs(lines)))
+        }
+        return (characters, lines)
+    }
+
+    private static func clamp(_ value: CGFloat, _ limit: CGFloat) -> CGFloat { max(-limit, min(limit, value)) }
+}
+
+/// 스페이스바 위아래 끌기 → 줄 이동 (새모아 2027-01-01).
 /// 줄 이동은 커서 앞뒤 글을 읽어 계산하는데, 방금 옮긴 것이 그 글에 늦게 반영되므로 `minInterval` 간격을 두고
 /// 그 사이 밀린 줄은 한 번에 옮긴다. 뷰 갱신 없음(`@State` 로 든 참조형).
 final class SpaceVerticalCursorDrag {
@@ -871,8 +897,9 @@ final class SpaceVerticalCursorDrag {
         return nil
     }
 
-    func update(translationY: CGFloat) {
-        targetLines = Int(translationY / Self.pointsPerLine)
+    func add(lines: Int) {
+        guard lines != 0 else { return }
+        targetLines += lines
         moveIfDue()
     }
 
@@ -920,8 +947,9 @@ struct SpaceKeyView: View {
 
     @State private var isPressed = false
     @State private var didDrag = false
-    @State private var lastReportedOffset: CGFloat = 0
+    @State private var tracker = SpaceCursorTracker(at: .zero)
     @State private var repeater = SpaceCursorRepeater()
+    /// 처음 문턱을 넘은 쪽. 위아래로 시작했어도 좌우로 한 글자 옮기면 `.horizontal` — 양끝 연속 이동은 그때부터.
     @State private var dragAxis: SpaceVerticalCursorDrag.Axis?
     @State private var verticalDrag = SpaceVerticalCursorDrag()
     /// 누름 하나의 흐름 + 개발자 리포트 「스페이스」 줄 (새모아 2026-11-30, 아이패드 미니 펜슬).
@@ -931,7 +959,6 @@ struct SpaceKeyView: View {
     /// space bar has flipped into continuous-scroll mode.
     @State private var activeRepeatDirection: Int = 0
 
-    private static let pixelsPerStep: CGFloat = 12
     /// Fraction of the space-bar width at each end that acts as the auto-repeat
     /// zone. Proportional (not absolute pt) so it scales to small phones —
     /// holding the finger in the outer 15% of the bar repeats in that direction.
@@ -1003,56 +1030,56 @@ struct SpaceKeyView: View {
                         // would otherwise suppress the onTap fallback in
                         // `onEnded`, dropping the space input on the floor.
                         guard KeyboardSettings.shared.cursorMoveBySpaceDragEnabled else { return }
-                        let dx = value.translation.width
                         if !didDrag, let axis = SpaceVerticalCursorDrag.axis(for: value.translation) {
                             didDrag = true
                             dragAxis = axis
-                            lastReportedOffset = 0
+                            // 좌우로 시작하면 여기까지 처진 높이를 버리고, 위아래로 시작하면 옆으로 샌 폭을 버린다.
+                            tracker = SpaceCursorTracker(at: axis == .horizontal
+                                ? CGSize(width: 0, height: value.translation.height)
+                                : CGSize(width: value.translation.width, height: 0))
+                            onCursorMoveLines(0, true) {}
                             let pressTrace = trace
                             repeater.onStep = { step in
                                 pressTrace.didMoveCursor = true
                                 onCursorMove(step)
                             }
                             verticalDrag.reset()
-                            verticalDrag.onMove = { lines, isFirst in
-                                onCursorMoveLines(lines, isFirst) { pressTrace.didMoveCursor = true }
+                            verticalDrag.onMove = { lines, _ in
+                                onCursorMoveLines(lines, false) { pressTrace.didMoveCursor = true }
                             }
                         }
-                        if dragAxis == .vertical {
-                            verticalDrag.update(translationY: value.translation.height)
-                        } else if didDrag {
-                            // Auto-repeat zone is defined by finger POSITION within
-                            // the bar (outer 15% each end), not absolute drag
-                            // distance — so it scales to any bar width. location.x
-                            // is in the key's local space and can run past the
-                            // edges when the finger leaves the bar.
-                            let locX = value.location.x
-                            let leftEdge = width * Self.edgeZoneFraction
-                            let rightEdge = width * (1 - Self.edgeZoneFraction)
-                            if locX <= leftEdge {
-                                repeater.start(direction: -1)
-                                if activeRepeatDirection != -1 { activeRepeatDirection = -1 }
-                            } else if locX >= rightEdge {
-                                repeater.start(direction: 1)
-                                if activeRepeatDirection != 1 { activeRepeatDirection = 1 }
-                            } else {
-                                // Middle: precise distance-based stepping. Stop any
-                                // active repeat and re-baseline so returning to the
-                                // middle doesn't produce a jump.
-                                if repeater.isRunning {
-                                    repeater.stop()
-                                    lastReportedOffset = dx
-                                }
-                                if activeRepeatDirection != 0 { activeRepeatDirection = 0 }
-                                let totalSteps = Int(dx / Self.pixelsPerStep)
-                                let lastSteps = Int(lastReportedOffset / Self.pixelsPerStep)
-                                let delta = totalSteps - lastSteps
-                                if delta != 0 {
-                                    trace.didMoveCursor = true
-                                    onCursorMove(delta)
-                                    lastReportedOffset = dx
-                                }
-                            }
+                        guard didDrag else { return }
+                        // Auto-repeat zone is defined by finger POSITION within
+                        // the bar (outer 15% each end), not absolute drag
+                        // distance — so it scales to any bar width. location.x
+                        // is in the key's local space and can run past the
+                        // edges when the finger leaves the bar.
+                        // 손가락이 바에서 위아래로 멀어졌으면(줄을 옮기는 중) 연속 이동하지 않는다.
+                        let locX = value.location.x
+                        let isNearBar = value.location.y > -height && value.location.y < height * 2
+                        var direction = 0
+                        if dragAxis == .horizontal, isNearBar {
+                            if locX <= width * Self.edgeZoneFraction { direction = -1 }
+                            if locX >= width * (1 - Self.edgeZoneFraction) { direction = 1 }
+                        }
+                        if activeRepeatDirection != direction { activeRepeatDirection = direction }
+                        if direction != 0 {
+                            repeater.start(direction: direction)
+                            return
+                        }
+                        // Middle: precise distance-based stepping. Stop any
+                        // active repeat and re-baseline so returning to the
+                        // middle doesn't produce a jump.
+                        if repeater.isRunning {
+                            repeater.stop()
+                            tracker = SpaceCursorTracker(at: value.translation)
+                        }
+                        let step = tracker.update(value.translation)
+                        verticalDrag.add(lines: step.lines)
+                        if step.characters != 0 {
+                            if dragAxis != .horizontal { dragAxis = .horizontal }
+                            trace.didMoveCursor = true
+                            onCursorMove(step.characters)
                         }
                     }
                     .onEnded { value in
@@ -1072,7 +1099,6 @@ struct SpaceKeyView: View {
                         }
                         didDrag = false
                         dragAxis = nil
-                        lastReportedOffset = 0
                     }
             )
             .earlyPress(
@@ -1087,7 +1113,6 @@ struct SpaceKeyView: View {
                     didDrag = false
                     dragAxis = nil
                     verticalDrag.reset()
-                    lastReportedOffset = 0
                 },
                 onPressTouch: { type, _ in trace.earlyPressed(touchType: type) },
                 onReleaseTouch: { trace.released(at: $0) }

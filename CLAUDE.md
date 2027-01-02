@@ -457,12 +457,16 @@ Row 3: ⇧ z x c v b n m ⌫        (9키, shift+letter+backspace)
 - Space 드래그 auto-repeat: 손가락이 바 폭의 **양끝 15%**(`edgeZoneFraction`, `value.location.x` 기준 — 절대 pt 아님, 작은 폰 대응) 구역에 들어가면 `SpaceCursorRepeater`(Timer, `[weak self]`+`RunLoop.common`) 가 그 방향으로 연속 이동. 가속 램프는 `KeyboardSettings.cursorRepeatSpeed`(0/1/2)→`cursorRepeatInterval`. 위아래는 다음 줄
 - **스페이스 위아래 끌기 = 줄 이동 (새모아 2027-01-01 사용자 요청)**: iOS 익스텐션에는 줄 이동 API 가 없다(`adjustTextPosition(byCharacterOffset:)` = 글자 수만). `CursorLineMap`(Engine/)이
   커서 앞뒤 글(1,500자씩)을 줄로 나눠 글자 수를 셈한다 — 줄바꿈은 정확, 화면 폭으로 접힌 줄은 **어림**(접힌 자리를 읽는 API 가 없음): 본문 글꼴 + 폭(`cursorLineCharacters` 0 = 키보드 폭 − 40pt 짐작,
-  그 밖 = 한글 그 글자 수)으로 CoreText 줄 나누기. 칸은 가로 자리(pt)로 맞춤. 축은 `SpaceVerticalCursorDrag.axis` 가 처음 문턱(좌우 8pt · 위아래 20pt)을 넘은 쪽으로 정하고 뗄 때까지 고정,
+  그 밖 = 한글 그 글자 수)으로 CoreText 줄 나누기. 칸은 가로 자리(pt)로 맞춤. 축은 `SpaceVerticalCursorDrag.axis` 가 처음 문턱(좌우 8pt · 위아래 20pt)을 넘은 쪽으로 정하되 **고정하지 않는다**(아래 2027-01-02),
   20pt 에 한 줄. 옮긴 뒤 앞뒤 글이 늦게 바뀔 수 있어 0.08초 간격(밀린 줄은 한 번에). 짧은 줄을 지나도 칸을 기억. 옮길 줄이 없으면 40pt 넘게 끈 것만 공백을 안 넣음(그 아래는 미끄러짐).
   앱마다 주는 앞뒤 글 길이가 달라 리포트 「스페이스」 줄 끝에 「위아래 줄 이동 a · 옮길 줄 없음 b」 를 센다. (`KeyboardViewModelCursorTests` · `CursorLineMapTests`)
-  **앱은 앞뒤 글을 문장 · 문단까지만 준다 (실기기 제보 2027-01-01)** — 받은 글만 보면 아래 줄이 없는 것처럼 보인다. 그래서 `CursorLineMover` 가 커서를 받은 글의 끝으로 잠깐 옮겨
-  그 너머를 더 읽어 붙이고 셈한 자리로 간다(0.02초마다 보고 0.16초 그대로면 글의 처음 · 끝). 읽는 중 다른 입력이 오면 `cancelAutoSpace` · `moveCursor(by:)` 가 `cancelLineMove()` 로 커서를 되돌린다 —
-  새 입력 메서드도 이 길을 지나야 한다. 마지막 줄에서 아래 = 글 끝, 첫 줄에서 위 = 글 처음(두 줄 몫 넘게 끌었을 때만). 글 맨 끝에 빈 줄이 여럿이면 한두 글자 어긋날 수 있다. ⚠️ 고침은 실기기 미확인
+  **커서를 가는 쪽으로 한 줄 안에서만 움직인다 (실기기 제보 2027-01-02 「바로 위가 아니라 훨씬 앞으로 감」)** — 앱은 앞 글을 「앞 문장 + 지금 문장」, 뒤 글을 지금 문장까지만 준다
+  (가상 아이폰 iOS 27.3 `UITextView` 실측, 줄바꿈은 안 줌). 접힌 자리를 세려고 커서를 문단 · 글 처음까지 보내 읽고 돌아오지 말 것 — 그 왕복이 화면에 그대로 보인다(600 → 0 → 571).
+  `CursorLineMover`: 문단 처음을 알면(`looksWhole` = 앞 글이 한 문장 이하 · 이미 읽음 · `ParagraphMemory` = 이 키보드로 친 문단, 메모리에만) CoreText 로 똑같이 접고, 모르면 한 줄에 차는
+  평균 폭만큼 옮긴다. 읽던 중 다른 입력이 오면 `cancelAutoSpace` → `cancelLineMove()` 가 되돌린다. 마지막 줄에서 아래 = 글 끝, 첫 줄에서 위 = 글 처음(두 줄 몫 넘게 끌었을 때만).
+  **한 번 누른 채 좌우 · 위아래 자유 (사용자 결정 2027-01-02 21)** — `SpaceCursorTracker` 가 글자 12pt · 줄 20pt 걸음으로 나누고 걸음마다 다른 축으로 샌 조금(6 · 4pt)을 버린다.
+  새 끌기마다 `moveCursor(lines: 0, startsNewDrag: true)` 를 먼저 부르고, 끄는 중 좌우는 `CursorLineMover.shift` 로 얹는다. 양끝 연속 이동은 좌우로 한 글자라도 옮긴 뒤 · 바 가까이에서만.
+  한계: 입력란 폭을 모른다 — 채팅 앱처럼 좁은 칸에서는 접힌 줄이 어긋난다(260pt 칸에서 위로 한 줄 = 한 줄 반쯤). 「한 줄 글자 수 직접 정하기」로만 맞춤 (`testMoveCursorLines_longText_neverFliesPastTarget`)
 - **단어 지우기(꾹 누르기 2단계)**: 앞 글이 비어 와도 멈추지 말고 한 글자 지울 것 — 문단 맨 앞이면 앱이 앞 글을 비워 준다 (`testDeleteWord_continuesAcrossParagraphs`)
 - 심볼 모드 전용 행: `[한글/ABC] [한/영] [#+= / 123] [space] [⏎]` — 페이지 토글이 **스페이스 왼쪽**(구 슬롯 B 위치), 긋기 펑크 대신 렌더
 
