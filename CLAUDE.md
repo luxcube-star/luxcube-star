@@ -462,7 +462,10 @@ Row 3: ⇧ z x c v b n m ⌫        (9키, shift+letter+backspace)
   읽는 길도 없고(글자 수 이동만), 앞뒤 글은 문장 두엇까지만 온다 — 좁은 채팅 입력란에서는 어림이 크게 틀린다. 사용자가 다시 청하지 않으면 되살리지 말 것. 코드는 커밋 03af79e 에 있다
 - **단어 지우기(꾹 누르기 2단계)**: 앞 글이 비어 와도 멈추지 말고 한 글자 지울 것 — 문단 맨 앞이면 앱이 앞 글을 비워 준다 (`testDeleteWord_continuesAcrossParagraphs`)
   **`resetComposer()` 에서 지우기 반복을 끄지 말 것** (제보 2027-01-02): `textDidChange` 는 문단을 넘어 지우는 순간마다 오고, 그때 앞뒤 글이 아직 비어 읽히면 「입력란이 비워짐」으로 잘못 봐
-  반복이 꺼졌다. 끄는 것은 `hasText` 가 false 일 때만 (`testHoldBackspace_survivesComposerReset`)
+  반복이 꺼졌다. **`textDidChange` 에서 어떤 조건으로도 반복을 끄지 말 것** — `hasText` 로 가르려던 첫 고침(5867ea3)은 헛것이었다:
+  iOS 의 `hasText` 는 앞 · 뒤 · 고른 글이 모두 비었는지를 뒤집은 값(`TIDocumentState.documentIsEmpty`, iOS 27.3 확인)이라 문단 맨 앞에서도 false 다.
+  빈 입력란인지 가릴 길이 없으니 손 뗄 때만 끈다 (`testHoldBackspace_controllerDeletesThroughParagraphs`). 또 멈춘다는 제보는 개발자 리포트 「꾹 지우기」 줄(`BackspaceHoldDiagnostics`)로 —
+  끝 = 손 뗌인데 「그대로 … 끝 N」이 크면 앱 쪽 글이 안 바뀐 것, 끝이 그 밖이면 키보드가 스스로 끈 것
 - 심볼 모드 전용 행: `[한글/ABC] [한/영] [#+= / 123] [space] [⏎]` — 페이지 토글이 **스페이스 왼쪽**(구 슬롯 B 위치), 긋기 펑크 대신 렌더
 
 ### 두 엄지 롤오버 (v2.2.5 build 29 / 이슈 #31·#32)

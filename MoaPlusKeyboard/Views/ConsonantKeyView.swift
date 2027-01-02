@@ -164,6 +164,7 @@ struct KeyView: View {
         )
         .onDisappear {
             if isHighlighted && isBackspaceKey {
+                BackspaceHoldDiagnostics.keyDisappeared()
                 onBackspacePressEnd?()
             }
             cancelLongPressTimer()
@@ -394,6 +395,7 @@ struct KeyView: View {
         cancelLongPressTimer()
         hideNumberPopup()
         if isBackspaceKey {
+            BackspaceHoldDiagnostics.releaseUnhandled()
             onBackspacePressEnd?()
         } else {
             onGestureCancel?()

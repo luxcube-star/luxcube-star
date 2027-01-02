@@ -9,7 +9,7 @@ class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedback {
     var enableInputClicksWhenVisible: Bool { return true }
 
     private var keyboardView: UIViewController?
-    private let viewModel = KeyboardViewModel()
+    let viewModel = KeyboardViewModel()
     private var heightConstraint: NSLayoutConstraint?
     /// First viewDidAppear is the cold start — no prior lifecycle to recover
     /// from, so we skip the isUserInteractionEnabled toggle that exists for
@@ -553,8 +553,9 @@ class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedback {
         if textDocumentProxy.documentContextBeforeInput == nil &&
            textDocumentProxy.documentContextAfterInput == nil {
             viewModel.resetComposer()
-            // 앞뒤 글이 비어도 문단 맨 앞일 수 있다. 정말 빈 입력란일 때만 꾹 눌러 지우기를 멈춘다.
-            if !textDocumentProxy.hasText { viewModel.endBackspacePress() }
+            // 꾹 눌러 지우기는 여기서 멈추지 않는다 — 문단 맨 앞에서도 앞뒤 글이 비어 오고, `hasText` 도 같은 값만 보고
+            // 거짓이 되므로 빈 입력란인지 가릴 길이 없다 (제보 2027-01-02). 손을 떼면 멈춘다.
+            BackspaceHoldDiagnostics.emptyContextNotified()
         }
         // Clear on the NEXT runloop tick: the selectionDidChange caused by
         // this same edit fires synchronously before we return here, so the

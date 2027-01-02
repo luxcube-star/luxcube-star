@@ -51,6 +51,7 @@ final class KeyboardSettings: ObservableObject {
         static let hapticDiagnostic = "hapticDiagnostic"
         static let spaceKeyDiagnostic = "spaceKeyDiagnostic"
         static let autoSpaceDiagnostic = "autoSpaceDiagnostic"
+        static let backspaceHoldDiagnostic = "backspaceHoldDiagnostic"
         static let typoDiagnostic = "typoDiagnostic"
         static let typoDiagnosticState = "typoDiagnosticState"
         static let autoCapitalizeDiagnostic = "autoCapitalizeDiagnostic"
@@ -933,6 +934,15 @@ final class KeyboardSettings: ObservableObject {
 
     var autoSpaceDiagnostic: String? {
         defaults.string(forKey: Keys.autoSpaceDiagnostic)
+    }
+
+    /// 꾹 눌러 지우기가 왜 멈췄나, 숫자만 (`BackspaceHoldDiagnostics`, 새모아 2027-01-02).
+    func recordBackspaceHoldDiagnostic(_ text: String) {
+        defaults.set(text, forKey: Keys.backspaceHoldDiagnostic)
+    }
+
+    var backspaceHoldDiagnostic: String? {
+        defaults.string(forKey: Keys.backspaceHoldDiagnostic)
     }
 
     /// 오타 세기 — 지우고 다시 친 글을 갈래별로 센 숫자와 모음 짝만 (`TypoDiagnostics.line`, 새모아 2026-12-24).

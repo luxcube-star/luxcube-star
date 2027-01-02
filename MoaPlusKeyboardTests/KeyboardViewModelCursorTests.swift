@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 final class KeyboardViewModelCursorTests: XCTestCase {
@@ -80,6 +81,47 @@ final class KeyboardViewModelCursorTests: XCTestCase {
         let released = host.text
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         XCTAssertEqual(host.text, released, "손을 뗐는데 계속 지운다")
+    }
+
+    /// 리포트 「꾹 지우기」 줄 — 글이 안 바뀐 번과 끝난 까닭을 숫자로 남기고, 글자는 담지 않는다.
+    func testBackspaceHoldDiagnostics_countsStallAndCause() {
+        defer { BackspaceHoldDiagnostics.resetForTesting(recording: false) }
+        BackspaceHoldDiagnostics.resetForTesting(recording: true)
+        var clock: TimeInterval = 10
+        var written = ""
+        BackspaceHoldDiagnostics.uptime = { clock }
+        BackspaceHoldDiagnostics.write = { written = $0 }
+        BackspaceHoldDiagnostics.began()
+        for before in ["가나", "가", nil, nil, nil] { BackspaceHoldDiagnostics.tick(before: before, word: false) }
+        BackspaceHoldDiagnostics.emptyContextNotified()
+        clock = 13
+        BackspaceHoldDiagnostics.ended(.keyboardReset)
+        XCTAssertTrue(written.contains("3.0초 글자 5 · 낱말 0 · 앞 글 빔 3 · 그대로 2(잇달아 2, 끝 2) · 빈 알림 1 · 끝 키보드 정리"), written)
+        XCTAssertFalse(written.contains("가"), "친 글자가 들어갔다")
+    }
+
+    /// 진짜 컨트롤러로 여러 문단을 꾹 눌러 끝까지 지운다 — 1단계(글자) · 2단계(낱말) 모두.
+    /// iOS 의 `hasText` 는 「앞뒤로 읽히는 글이 모두 비었나」라 글 끝 문단 맨 앞에서 거짓이 된다(iOS 27.3 확인) —
+    /// 그것을 「정말 빈 입력란」으로 보고 반복을 끄면 문단마다 멈춘다 (제보 2027-01-02 두 번째).
+    func testHoldBackspace_controllerDeletesThroughParagraphs() {
+        let settings = KeyboardSettings.shared
+        let (enabled, delay) = (settings.wordDeleteEnabled, settings.wordDeleteDelay)
+        defer { settings.wordDeleteEnabled = enabled; settings.wordDeleteDelay = delay }
+        for wordDelete in [false, true] {
+            settings.wordDeleteEnabled = wordDelete
+            settings.wordDeleteDelay = 0.3
+            let controller = ParagraphProxyController()
+            controller.viewModel.delegate = controller
+            controller.proxy.text = wordDelete ? "가나 다라 마바\n\n사아 자차\n카타 파하\n\n가나 다라" : "가나\n\n다라\n마"
+            controller.proxy.onChange = { [unowned controller] in controller.textDidChange(nil) }
+            controller.viewModel.beginBackspacePress()
+            let end = Date().addingTimeInterval(4)
+            while !controller.proxy.text.isEmpty, Date() < end {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            }
+            controller.viewModel.endBackspacePress()
+            XCTAssertEqual(controller.proxy.text, "", "문단 경계에서 멈췄다 (낱말 지우기 \(wordDelete))")
+        }
     }
 
     // MARK: - External cursor move (user tapped elsewhere in the text field)
@@ -196,4 +238,29 @@ private final class ParagraphHost: KeyboardViewModelDelegate {
         if end == caret { return nil }
         return String(part[..<end])
     }
+}
+
+/// 커서가 글 끝에 있고 지금 문단만 읽히는 입력란. `hasText` 는 iOS 처럼 읽히는 앞뒤 글로만 답한다.
+private final class ParagraphProxy: NSObject, UITextDocumentProxy {
+    var text = ""
+    var onChange: () -> Void = {}
+    var documentContextBeforeInput: String? {
+        let line = text.split(separator: "\n", omittingEmptySubsequences: false).last.map(String.init) ?? ""
+        return line.isEmpty ? nil : line
+    }
+    var documentContextAfterInput: String? { nil }
+    var selectedText: String? { nil }
+    var documentInputMode: UITextInputMode? { nil }
+    let documentIdentifier = UUID()
+    var hasText: Bool { documentContextBeforeInput != nil }
+    func insertText(_ new: String) { text += new; onChange() }
+    func deleteBackward() { if !text.isEmpty { text.removeLast() }; onChange() }
+    func adjustTextPosition(byCharacterOffset offset: Int) {}
+    func setMarkedText(_ markedText: String, selectedRange: NSRange) {}
+    func unmarkText() {}
+}
+
+private final class ParagraphProxyController: KeyboardViewController {
+    let proxy = ParagraphProxy()
+    override var textDocumentProxy: UITextDocumentProxy { proxy }
 }

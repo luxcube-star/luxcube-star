@@ -1347,12 +1347,13 @@ class KeyboardViewModel: ObservableObject {
         guard !isBackspacePressing else { return }
 
         isBackspacePressing = true
+        BackspaceHoldDiagnostics.began()
         deleteBackward()  // Immediate delete on touch-down.
         startBackspaceRepeat()
     }
 
     func endBackspacePress() {
-        stopBackspaceRepeat()
+        stopBackspaceRepeat(.released)
     }
 
     // MARK: - Gesture Handling
@@ -2298,7 +2299,7 @@ class KeyboardViewModel: ObservableObject {
     /// Resets gesture tracking state only. Intentionally does NOT reset composer
     /// or lastComposingText to preserve in-progress Hangul composition.
     func resetGestureState() {
-        stopBackspaceRepeat()
+        stopBackspaceRepeat(.keyboardReset)
         didHandleLongPressNumberInCurrentGesture = false
         didHandleShiftLongPressInCurrentGesture = false
         dismissPopup()
@@ -2616,6 +2617,7 @@ class KeyboardViewModel: ObservableObject {
             self.backspaceRepeatTimer = self.makeTimer(interval: repeatInterval, repeats: true) { [weak self] _ in
                 guard let self, self.isBackspacePressing else { return }
                 self.backspaceDeleteCount += 1
+                BackspaceHoldDiagnostics.tick(before: self.delegate?.textBeforeCursor(), word: false)
                 self.deleteBackward(isRepeat: true)
             }
 
@@ -2628,6 +2630,7 @@ class KeyboardViewModel: ObservableObject {
                     self.backspaceRepeatTimer?.invalidate()
                     self.backspaceRepeatTimer = self.makeTimer(interval: KeyboardMetrics.wordDeleteRepeatInterval, repeats: true) { [weak self] _ in
                         guard let self, self.isBackspacePressing else { return }
+                        BackspaceHoldDiagnostics.tick(before: self.delegate?.textBeforeCursor(), word: true)
                         self.deleteWord()
                     }
                 }
@@ -2658,7 +2661,8 @@ class KeyboardViewModel: ObservableObject {
         }
     }
 
-    private func stopBackspaceRepeat() {
+    private func stopBackspaceRepeat(_ cause: BackspaceHoldDiagnostics.Cause = .other) {
+        if isBackspacePressing { BackspaceHoldDiagnostics.ended(cause) }
         isBackspacePressing = false
         backspaceDeleteCount = 0
         backspaceInitialDelayTimer?.invalidate()

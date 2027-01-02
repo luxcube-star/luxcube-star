@@ -438,6 +438,7 @@ enum EarlyTouchDiagnostics {
         // 스페이스바 · 저절로 띄기 · 오타 진단도 같은 때 쓴다(키보드 내려감 · 앱 바꿈 · 손 뗌).
         SpaceKeyDiagnostics.flush(force: force)
         AutoSpaceDiagnostics.flush(force: force)
+        BackspaceHoldDiagnostics.flush()
         TypoDiagnostics.flush(force: force)
         guard isRecording, counts != Counts() || haptic != HapticCounts() else { return }
         let t = now()
@@ -506,6 +507,95 @@ enum EarlyTouchDiagnostics {
         since = now()
         lastWrite = nil
         recent = []
+    }
+
+    private static let formatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "MM/dd HH:mm:ss"
+        return f
+    }()
+}
+
+// MARK: - 꾹 눌러 지우기 진단 (새모아 2027-01-02)
+
+/// 꾹 눌러 지우기가 왜 멈췄나 — 개발자 리포트 「꾹 지우기」 줄. 1초 넘게 누른 마지막 다섯 번.
+/// 「끝」이 손 뗌이 아니면 키보드가 스스로 껐고, 손 뗌인데 「그대로」가 길면 지우라고 했는데 앱의 글이 안 바뀐 것이다.
+/// 앞 글은 직전 번과 같은지만 메모리에서 보고 버린다 — **숫자만** 남긴다.
+enum BackspaceHoldDiagnostics {
+    enum Cause: String { case released = "손 뗌", keyboardReset = "키보드 정리", other = "모드 · 키보드 바꿈" }
+
+    struct Hold {
+        var start: TimeInterval
+        var chars = 0, words = 0, empty = 0, emptyNotified = 0
+        var same = 0, sameRun = 0, sameRunMax = 0
+        var lastBefore: String?
+        var endOverride: String?
+    }
+
+    static var isRecording: () -> Bool = { EarlyTouchDiagnostics.isRecording }
+    static var write: (String) -> Void = defaultWrite
+    static let defaultWrite: (String) -> Void = { KeyboardSettings.shared.recordBackspaceHoldDiagnostic($0) }
+    static var uptime: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+    private static var hold: Hold?
+    private(set) static var recent: [String] = []
+    private static var dirty = false
+
+    static func began() {
+        hold = isRecording() ? Hold(start: uptime()) : nil
+    }
+
+    /// 반복 한 번, 지우기 **직전**.
+    static func tick(before: String?, word: Bool) {
+        guard var h = hold else { return }
+        if word { h.words += 1 } else { h.chars += 1 }
+        let text = before ?? ""
+        if text.isEmpty { h.empty += 1 }
+        // 첫 번은 견줄 앞 번이 없다. 빈 줄이 이어지면 빈 글끼리도 같다.
+        if let last = h.lastBefore, last == text {
+            h.same += 1
+            h.sameRun += 1
+            h.sameRunMax = max(h.sameRunMax, h.sameRun)
+        } else {
+            h.sameRun = 0
+        }
+        h.lastBefore = text
+        hold = h
+    }
+
+    /// 앱의 「글 바뀜」 알림 때 앞뒤 글이 모두 비어 옴.
+    static func emptyContextNotified() { hold?.emptyNotified += 1 }
+    /// 누른 채 지우기 키가 화면에서 사라짐.
+    static func keyDisappeared() { hold?.endOverride = "키 사라짐" }
+    /// 손은 뗐는데 SwiftUI 가 처리하지 않아 뒤늦게 정리.
+    static func releaseUnhandled() { hold?.endOverride = "손 뗌(늦은 정리)" }
+
+    static func ended(_ cause: Cause) {
+        guard let h = hold else { return }
+        hold = nil
+        let seconds = uptime() - h.start
+        guard seconds >= 1 else { return }
+        recent.append("\(formatter.string(from: Date())) " + String(format: "%.1f초", seconds)
+            + " 글자 \(h.chars) · 낱말 \(h.words) · 앞 글 빔 \(h.empty) · 그대로 \(h.same)(잇달아 \(h.sameRunMax), 끝 \(h.sameRun))"
+            + " · 빈 알림 \(h.emptyNotified) · 끝 \(h.endOverride ?? cause.rawValue)")
+        if recent.count > 5 { recent.removeFirst() }
+        dirty = true
+        flush()
+    }
+
+    static func flush() {
+        guard isRecording(), dirty else { return }
+        dirty = false
+        write(recent.joined(separator: " | "))
+    }
+
+    /// 테스트용.
+    static func resetForTesting(recording: Bool) {
+        isRecording = { recording }
+        write = defaultWrite
+        uptime = { ProcessInfo.processInfo.systemUptime }
+        hold = nil
+        recent = []
+        dirty = false
     }
 
     private static let formatter: DateFormatter = {
